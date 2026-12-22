@@ -1,8 +1,9 @@
 // Catalogue « Boost » CURATED (façon ExoBooster) : sélection FIABLE de services
 // Peakerr, 1-2 niveaux de qualité, prix de VENTE clair en F CFA (par 1000).
-// `peakerrServiceId` = ID réel Peakerr (vérifié contre la liste live le
-// 2026-11-16). `costPer1000Xof` = coût Peakerr réel en F CFA (snapshot
-// 2026-11-16) — sert à GARANTIR un bénéfice minimum par commande (voir
+// `peakerrServiceId` = ID réel Peakerr (re-vérifié contre la liste live le
+// 2026-12-22 : 10 IDs morts remplacés, Peakerr les avait supprimés → « ID
+// invalid » à la commande). `costPer1000Xof` = coût Peakerr réel en F CFA
+// (≈ tarif USD × 620) — sert à GARANTIR un bénéfice minimum par commande (voir
 // boostPriceXof). À rafraîchir si Peakerr change ses tarifs.
 
 export interface BoostTier {
@@ -41,8 +42,8 @@ export const BOOST_CATALOG: BoostNetwork[] = [
         label: "Followers",
         linkHint: "Lien de ton PROFIL TikTok (ex. tiktok.com/@ton_compte)",
         tiers: [
-          { key: "moyenne", label: "Standard · faible perte · recharge 30 j", peakerrServiceId: 29840, min: 10, max: 1000000, pricePer1000Xof: 2000, costPer1000Xof: 520, eta: "0-1h", refill: "30 jours" },
-          { key: "haute", label: "Haute qualité · réels · recharge", peakerrServiceId: 29427, min: 10, max: 500000, pricePer1000Xof: 3000, costPer1000Xof: 640, eta: "0-1h", refill: "10 jours" },
+          { key: "moyenne", label: "Standard · faible perte · recharge 30 j", peakerrServiceId: 30159, min: 10, max: 500000, pricePer1000Xof: 2000, costPer1000Xof: 680, eta: "0-1h", refill: "30 jours" },
+          { key: "haute", label: "Haute qualité · réels · recharge", peakerrServiceId: 25166, min: 50, max: 500000, pricePer1000Xof: 3000, costPer1000Xof: 685, eta: "0-1h", refill: "10 jours" },
         ],
       },
       {
@@ -50,7 +51,7 @@ export const BOOST_CATALOG: BoostNetwork[] = [
         label: "J'aime",
         linkHint: "Lien de la VIDÉO TikTok",
         tiers: [
-          { key: "standard", label: "100% réels · sans chute", peakerrServiceId: 26238, min: 10, max: 1000000, pricePer1000Xof: 400, costPer1000Xof: 110, eta: "0-1h", refill: "Non" },
+          { key: "standard", label: "Haute qualité · sans chute", peakerrServiceId: 42150, min: 50, max: 100000, pricePer1000Xof: 400, costPer1000Xof: 110, eta: "0-1h", refill: "Non" },
         ],
       },
       {
@@ -66,7 +67,7 @@ export const BOOST_CATALOG: BoostNetwork[] = [
         label: "Partages",
         linkHint: "Lien de la VIDÉO TikTok",
         tiers: [
-          { key: "standard", label: "Sans chute · rapide", peakerrServiceId: 25803, min: 10, max: 1000000, pricePer1000Xof: 300, costPer1000Xof: 80, eta: "0-30 min", refill: "Non" },
+          { key: "standard", label: "Réels · sans chute", peakerrServiceId: 10137, min: 10, max: 1000000, pricePer1000Xof: 300, costPer1000Xof: 200, eta: "0-1h", refill: "Non" },
         ],
       },
       {
@@ -74,7 +75,7 @@ export const BOOST_CATALOG: BoostNetwork[] = [
         label: "Enregistrements",
         linkHint: "Lien de la VIDÉO TikTok",
         tiers: [
-          { key: "standard", label: "Standard", peakerrServiceId: 24544, min: 10, max: 1000000, pricePer1000Xof: 200, costPer1000Xof: 50, eta: "0-1h", refill: "Non" },
+          { key: "standard", label: "Standard", peakerrServiceId: 26328, min: 10, max: 1000000, pricePer1000Xof: 200, costPer1000Xof: 50, eta: "0-1h", refill: "Non" },
         ],
       },
     ],
@@ -122,7 +123,7 @@ export const BOOST_CATALOG: BoostNetwork[] = [
         label: "Commentaires",
         linkHint: "Lien de la PUBLICATION Instagram",
         tiers: [
-          { key: "standard", label: "100% réels · aléatoires", peakerrServiceId: 29484, min: 50, max: 10000, pricePer1000Xof: 1500, costPer1000Xof: 510, eta: "0-1h", refill: "Non" },
+          { key: "standard", label: "Aléatoires · sans chute", peakerrServiceId: 26586, min: 50, max: 10000, pricePer1000Xof: 4000, costPer1000Xof: 2800, eta: "0-1h", refill: "Non" },
         ],
       },
     ],
@@ -137,7 +138,7 @@ export const BOOST_CATALOG: BoostNetwork[] = [
         label: "Abonnés de page",
         linkHint: "Lien de ta PAGE Facebook",
         tiers: [
-          { key: "standard", label: "Faible perte · recharge 90 j", peakerrServiceId: 29813, min: 10, max: 1000000, pricePer1000Xof: 1200, costPer1000Xof: 240, eta: "0-1h", refill: "90 jours" },
+          { key: "standard", label: "Haute qualité · réels · recharge", peakerrServiceId: 32265, min: 100, max: 100000, pricePer1000Xof: 1200, costPer1000Xof: 210, eta: "0-1h", refill: "Oui" },
         ],
       },
       {
@@ -153,7 +154,7 @@ export const BOOST_CATALOG: BoostNetwork[] = [
         label: "J'aime de publication",
         linkHint: "Lien de la PUBLICATION Facebook",
         tiers: [
-          { key: "standard", label: "Haute qualité · recharge", peakerrServiceId: 29580, min: 10, max: 1000000, pricePer1000Xof: 800, costPer1000Xof: 300, eta: "0-1h", refill: "Oui" },
+          { key: "standard", label: "Haute qualité · recharge", peakerrServiceId: 32255, min: 10, max: 100000, pricePer1000Xof: 800, costPer1000Xof: 100, eta: "0-1h", refill: "Oui" },
         ],
       },
       {
@@ -177,7 +178,7 @@ export const BOOST_CATALOG: BoostNetwork[] = [
         label: "Vues vidéo / Reel",
         linkHint: "Lien de la VIDÉO / du REEL Facebook",
         tiers: [
-          { key: "standard", label: "Sans chute · à vie", peakerrServiceId: 29450, min: 100, max: 1000000, pricePer1000Xof: 150, costPer1000Xof: 20, eta: "0-1h", refill: "À vie" },
+          { key: "standard", label: "Sans chute · recharge", peakerrServiceId: 32194, min: 100, max: 1000000, pricePer1000Xof: 150, costPer1000Xof: 20, eta: "0-1h", refill: "Oui" },
         ],
       },
       {
@@ -239,7 +240,7 @@ export const BOOST_CATALOG: BoostNetwork[] = [
         label: "Abonnés",
         linkHint: "Lien de ta CHAÎNE YouTube",
         tiers: [
-          { key: "standard", label: "Rapide", peakerrServiceId: 23304, min: 20, max: 100000, pricePer1000Xof: 2000, costPer1000Xof: 15, eta: "0-6h", refill: "Non" },
+          { key: "standard", label: "Rapide", peakerrServiceId: 22464, min: 20, max: 100000, pricePer1000Xof: 2000, costPer1000Xof: 20, eta: "0-6h", refill: "Non" },
         ],
       },
       {
