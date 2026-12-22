@@ -18,6 +18,7 @@ import { RentalsProbe } from "./rentals-probe";
 import { RestApiProbe } from "./rest-api-probe";
 import { DeliverabilityPanel } from "./deliverability";
 import { WebhookStatus } from "./webhook-status";
+import { BoostHealthProbe } from "./boost-health";
 
 export const metadata: Metadata = { title: "Admin — Diagnostic Grizzly" };
 export const dynamic = "force-dynamic";
@@ -143,6 +144,21 @@ export default async function GrizzlyDiagnosticPage() {
           </p>
         )}
       </Card>
+
+      {/* Santé du Boost : Peakerr supprime parfois des services vendus, et
+          leurs commandes échouent alors en silence (« ID invalid »). Ce
+          panneau le détecte en direct ; le cron en envoie l'alerte e-mail. */}
+      <Suspense
+        fallback={
+          <Card className="p-5">
+            <p className="text-sm text-muted">
+              Vérification des services Boost chez Peakerr…
+            </p>
+          </Card>
+        }
+      >
+        <BoostHealthProbe />
+      </Suspense>
 
       {/* 1001SMS : solde, webhook et pools d'un pays. Le webhook est l'intérêt
           principal de ce fournisseur — c'est donc lui qu'on surveille. */}

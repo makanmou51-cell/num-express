@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { checkCronAuth } from "@/lib/cron-auth";
+import { prisma } from "@/lib/db";
 import { expireStaleActivations } from "@/lib/activations";
 import { resumePendingBroadcast } from "@/lib/broadcast";
 import { sweepPendingBoosts } from "@/lib/boost/orders";
+import { auditBoostCatalog, sendBoostHealthAlert } from "@/lib/boost/health";
 
 export const runtime = "nodejs";
 // Deux tâches dans le même appel (voir plus bas) : il faut la durée maximale.
@@ -74,12 +76,42 @@ async function handle(req: Request) {
     );
   }
 
+  /* Chien de garde Boost — 1×/jour. Peakerr supprime parfois des services, et
+     les commandes de ces services échouent alors en silence (« ID invalid »).
+     On vérifie une fois par jour que tous les IDs du catalogue existent encore,
+     et on alerte l'admin par e-mail dès qu'un service meurt. Dédupliqué par
+     date (clé Setting) pour n'envoyer qu'UN mail par jour malgré les ticks. */
+  let boostHealth: { checked: number; dead: number } | null = null;
+  try {
+    const jour = new Date().toISOString().slice(0, 10); // AAAA-MM-JJ (UTC)
+    const dejaFait = await prisma.setting.findUnique({
+      where: { key: "boost_health_run" },
+    });
+    if (dejaFait?.value !== jour) {
+      const h = await auditBoostCatalog();
+      // On ne marque la journée faite QUE si le contrôle a abouti : une panne
+      // Peakerr sera réessayée au prochain passage, pas oubliée pour 24 h.
+      if (h.conclusive) {
+        await prisma.setting.upsert({
+          where: { key: "boost_health_run" },
+          create: { key: "boost_health_run", value: jour },
+          update: { value: jour },
+        });
+        if (h.dead.length > 0) await sendBoostHealthAlert(h.dead);
+        boostHealth = { checked: h.checked, dead: h.dead.length };
+      }
+    }
+  } catch (e) {
+    console.error("[cron] chien de garde boost échoué :", (e as Error).message);
+  }
+
   return NextResponse.json({
     ok: true,
     ...(result ?? {}),
     erreurActivations,
     boosts,
     diffusion,
+    boostHealth,
   });
 }
 
