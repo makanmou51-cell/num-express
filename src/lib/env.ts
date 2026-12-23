@@ -236,6 +236,16 @@ export const env = {
       webhookSecret: str("FEDAPAY_WEBHOOK_SECRET"),
       currency: str("FEDAPAY_CURRENCY", "XOF"),
     },
+    saspay: {
+      // Clé secrète (sk_live_… / sk_test_), portée Encaissement (PAYIN).
+      secretKey: str("SASPAY_SECRET_KEY"),
+      baseUrl: str("SASPAY_BASE_URL", "https://api.saspay.me/api/v1"),
+      // Secret de signature webhook (HMAC-SHA256 sur `${timestamp}.${corps}`).
+      // Facultatif : le crédit passe de toute façon par la réconciliation.
+      webhookSecret: str("SASPAY_WEBHOOK_SECRET"),
+      currency: str("SASPAY_CURRENCY", "XOF"),
+      country: str("SASPAY_COUNTRY", "BJ"),
+    },
   },
 };
 

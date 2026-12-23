@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { moneyfusionProvider } from "@/lib/payments/moneyfusion";
 import { leekpayProvider } from "@/lib/payments/leekpay";
+import { saspayProvider } from "@/lib/payments/saspay";
 import { fedapayProvider } from "@/lib/payments/fedapay";
 import { bkapayProvider } from "@/lib/payments/bkapay";
 import { manualProvider } from "@/lib/payments/manual";
@@ -37,6 +38,12 @@ const CATALOG: Record<string, ProviderEntry> = {
     configured: () => Boolean(env.payment.leekpay.secretKey),
     label: "LeekPay",
     hint: "MTN · Moov · Orange Money",
+  },
+  saspay: {
+    provider: saspayProvider,
+    configured: () => Boolean(env.payment.saspay.secretKey),
+    label: "SasPay",
+    hint: "MTN · Moov · Celtiis",
   },
   fedapay: {
     provider: fedapayProvider,
