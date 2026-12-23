@@ -97,6 +97,17 @@ function enabledProviderNames(): string[] {
     const entry = CATALOG[name];
     if (entry && entry.configured()) out.push(name);
   }
+  // SasPay est proposé AUTOMATIQUEMENT dès que sa clé est configurée, même s'il
+  // n'est pas (encore) listé dans PAYMENT_PROVIDERS — on évite ainsi une 2e
+  // modif sur Vercel (il suffit d'ajouter SASPAY_SECRET_KEY). Ajouté en fin de
+  // liste : le défaut reste le 1er prestataire déjà proposé (LeekPay).
+  if (
+    !seen.has("saspay") &&
+    !CHECKOUT_DISABLED.has("saspay") &&
+    CATALOG.saspay.configured()
+  ) {
+    out.push("saspay");
+  }
   return out;
 }
 
