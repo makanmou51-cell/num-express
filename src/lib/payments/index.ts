@@ -64,6 +64,19 @@ const CATALOG: Record<string, ProviderEntry> = {
  * filtrés sur ceux RÉELLEMENT configurés. Source : `PAYMENT_PROVIDERS` (liste),
  * sinon `PAYMENT_PROVIDER` seul (rétro-compatible).
  */
+/**
+ * Prestataires RETIRÉS du checkout : on ne les propose plus aux clients, mais
+ * les paiements DÉJÀ lancés chez eux restent réconciliables (providerByStoredName
+ * s'appuie sur `configured()`, pas sur cette liste — donc l'argent déjà engagé
+ * est toujours crédité).
+ *
+ * BKApay retiré le 2026-12-23 : litige de retrait de fonds côté BKApay (il
+ * refuse de reverser l'argent encaissé). Pour le réactiver un jour : enlever
+ * "bkapay" de cet ensemble. NE PAS supprimer BKAPAY_SECRET_KEY tant que des
+ * recharges BKApay peuvent encore être en attente.
+ */
+const CHECKOUT_DISABLED = new Set<string>(["bkapay"]);
+
 function enabledProviderNames(): string[] {
   const names = env.payment.providers.length
     ? env.payment.providers
@@ -72,7 +85,7 @@ function enabledProviderNames(): string[] {
   const seen = new Set<string>();
   for (const raw of names) {
     const name = raw.toLowerCase();
-    if (seen.has(name)) continue;
+    if (seen.has(name) || CHECKOUT_DISABLED.has(name)) continue;
     seen.add(name);
     const entry = CATALOG[name];
     if (entry && entry.configured()) out.push(name);
