@@ -19,8 +19,15 @@ import { env } from "@/lib/env";
 import { prisma } from "@/lib/db";
 import { isGrizzlyMock } from "@/lib/grizzly/client";
 import { sendVerificationEmail } from "@/lib/auth/tokens";
+import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import { createSession } from "@/lib/auth/session";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { purchaseSchema, topupSchema } from "@/lib/validation";
+import {
+  purchaseSchema,
+  topupSchema,
+  changePasswordSchema,
+  updateNameSchema,
+} from "@/lib/validation";
 import type { ActionState } from "@/lib/forms";
 
 // Détecte l'exception interne lancée par redirect() pour la relancer.
@@ -177,6 +184,85 @@ export async function deliverDemoCodeAction(
   });
   revalidatePath(`/numbers/${id}`);
   return { success: "Code SMS reçu (démo)." };
+}
+
+/** Modifie le nom affiché (espace compte). */
+export async function updateNameAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await requireUser();
+  const parsed = updateNameSchema.safeParse({ name: formData.get("name") });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Nom invalide" };
+  }
+  if (parsed.data.name === (user.name ?? "")) {
+    return { success: "Nom inchangé." };
+  }
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { name: parsed.data.name },
+  });
+  // Le nom s'affiche sur l'espace compte ET sur la page Plus (carte profil).
+  revalidatePath("/compte");
+  revalidatePath("/plus");
+  return { success: "Nom mis à jour." };
+}
+
+/**
+ * Change le mot de passe d'un client CONNECTÉ (il connaît l'ancien).
+ *
+ * Différent de la réinitialisation par e-mail (reset) : ici pas de jeton, c'est
+ * l'ancien mot de passe qui prouve la possession. On incrémente `tokenVersion`
+ * pour DÉCONNECTER tous les autres appareils (un téléphone perdu, un partage de
+ * mot de passe qu'on révoque), puis on recrée la session courante avec la
+ * nouvelle version pour que l'auteur du changement, lui, reste connecté.
+ */
+export async function changePasswordAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await requireUser();
+  // Anti-force brute sur l'ancien mot de passe (clé par compte).
+  if (!(await checkRateLimit("auth", user.id))) {
+    return { error: "Trop de tentatives. Réessayez dans quelques minutes." };
+  }
+  const parsed = changePasswordSchema.safeParse({
+    currentPassword: formData.get("currentPassword"),
+    newPassword: formData.get("newPassword"),
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Données invalides" };
+  }
+  const { currentPassword, newPassword } = parsed.data;
+
+  const row = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: { passwordHash: true },
+  });
+  if (!row) {
+    return { error: "Compte introuvable." };
+  }
+  if (!(await verifyPassword(currentPassword, row.passwordHash))) {
+    return { error: "Mot de passe actuel incorrect." };
+  }
+  if (await verifyPassword(newPassword, row.passwordHash)) {
+    return { error: "Le nouveau mot de passe doit être différent de l'ancien." };
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      passwordHash: await hashPassword(newPassword),
+      tokenVersion: { increment: 1 },
+    },
+    select: { tokenVersion: true },
+  });
+  await createSession(user.id, updated.tokenVersion);
+  return {
+    success:
+      "Mot de passe modifié. Vos autres appareils ont été déconnectés par sécurité.",
+  };
 }
 
 export async function resendVerificationAction(

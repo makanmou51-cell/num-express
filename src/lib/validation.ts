@@ -24,6 +24,22 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Mot de passe requis"),
 });
 
+// Changement de mot de passe depuis l'espace compte (client déjà connecté).
+// On exige l'ancien mot de passe : sans lui, un appareil laissé déverrouillé
+// permettrait de verrouiller le compte du propriétaire.
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Mot de passe actuel requis"),
+  newPassword: z
+    .string()
+    .min(6, "Nouveau mot de passe : 6 caractères minimum")
+    .max(200),
+});
+
+// Modification du nom affiché depuis l'espace compte.
+export const updateNameSchema = z.object({
+  name: z.string().trim().min(2, "Nom trop court").max(80),
+});
+
 export const purchaseSchema = z.object({
   service: z.string().trim().min(1).max(20),
   country: z.string().trim().min(1).max(10),
