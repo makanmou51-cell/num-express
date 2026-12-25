@@ -30,6 +30,26 @@ function BrandStack({
   );
 }
 
+/* Glyphe e-mail — l'adresse jetable n'a pas de logo de marque comme les
+   autres produits ; on met une enveloppe dans une pastille d'accent. */
+function MailGlyph() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-5 w-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3 7 9 6 9-6" />
+    </svg>
+  );
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -94,6 +114,12 @@ export default async function DashboardPage({
           href="/buy"
         />
         <QuickRow
+          icon={<MailGlyph />}
+          title="Adresse e-mail jetable"
+          desc="Recevoir un code par e-mail"
+          href="/emails"
+        />
+        <QuickRow
           icons={["lf", "ig", "fb"]}
           title="Boost réseaux"
           desc="Followers, likes et vues"
@@ -107,105 +133,68 @@ export default async function DashboardPage({
         />
       </div>
 
-      {/* Tablette et PC : quatre cartes sur une ligne, boutons compacts,
-          une couleur par service (orange = numéro, vert = boost,
-          violet = comptes). */}
-      <div className="hidden gap-4 sm:grid sm:grid-cols-2 lg:grid-cols-4">
-        {/* Solde — carte dégradée premium.
-            La salutation « Bonjour X » est remontée DANS cette carte : en bloc
-            séparé au-dessus, elle coûtait deux lignes de haut de page et
-            repoussait les codes reçus hors du premier écran.
-            Couleurs passées aux tokens (--primary-dark) : elles étaient
-            écrites en dur, donc invisibles au reste du système. */}
+      {/* Tablette et PC : bandeau solde pleine largeur, puis les quatre
+          produits sur une seule ligne (4 colonnes). L'adresse e-mail est une
+          carte comme les autres, juste à côté de l'achat de numéro. */}
+      <div className="hidden sm:block">
         <div className="overflow-hidden rounded-2xl bg-[#06241A] p-4 text-white">
           <p className="text-sm text-white/70">
             Bonjour{user.name ? ` ${user.name}` : ""} · Solde disponible
           </p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">
-            {formatXof(balance)}
-          </p>
-          <ButtonLink
-            href="/wallet"
-            size="sm"
-            variant="outline"
-            className="mt-3 border-transparent bg-white text-primary-dark hover:bg-white/90"
-          >
-            Recharger
-          </ButtonLink>
+          <div className="mt-1 flex items-center justify-between gap-3">
+            <p className="text-2xl font-semibold tabular-nums tracking-tight">
+              {formatXof(balance)}
+            </p>
+            <ButtonLink
+              href="/wallet"
+              size="sm"
+              variant="outline"
+              className="border-transparent bg-white text-primary-dark hover:bg-white/90"
+            >
+              Recharger
+            </ButtonLink>
+          </div>
         </div>
 
-        {/* L'action qui fait gagner de l'argent : une seule par écran, en
-            accent. Elle était en petit bouton vert aligné à gauche, identique
-            à celui du boost — donc aucune ne ressortait. */}
-        <QuickCard
-          icons={["wa", "tg", "go"]}
-          title="Acheter un numéro"
-          desc="Code SMS en quelques secondes, ou numéro dédié en location."
-          href="/buy"
-          cta="Acheter un numéro"
-          accent
-        />
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {/* L'action qui fait gagner de l'argent : en accent (orange). */}
+          <QuickCard
+            icons={["wa", "tg", "go"]}
+            title="Acheter un numéro"
+            desc="Code SMS en quelques secondes, ou numéro dédié en location."
+            href="/buy"
+            cta="Acheter un numéro"
+            accent
+          />
 
-        <QuickCard
-          icons={["lf", "ig", "fb"]}
-          title="Boost réseaux"
-          desc="Followers, likes et vues pour tes réseaux."
-          href="/boost"
-          cta="Booster"
-          outline
-        />
+          <QuickCard
+            icon={<MailGlyph />}
+            title="Adresse e-mail jetable"
+            desc="Reçois un code de vérification par e-mail, sans ta vraie adresse."
+            href="/emails"
+            cta="Recevoir un code"
+            outline
+          />
 
-        <QuickCard
-          icons={["fb", "lf", "ig"]}
-          title="Comptes réseaux sociaux"
-          desc="Comptes TikTok, Facebook Europe et Instagram, livrés immédiatement."
-          href="/comptes"
-          cta="Parcourir"
-          outline
-        />
+          <QuickCard
+            icons={["lf", "ig", "fb"]}
+            title="Boost réseaux"
+            desc="Followers, likes et vues pour tes réseaux."
+            href="/boost"
+            cta="Booster"
+            outline
+          />
+
+          <QuickCard
+            icons={["fb", "lf", "ig"]}
+            title="Comptes réseaux sociaux"
+            desc="Comptes TikTok, Facebook Europe et Instagram, livrés immédiatement."
+            href="/comptes"
+            cta="Parcourir"
+            outline
+          />
+        </div>
       </div>
-
-      {/* Adresse e-mail jetable — nouveau produit. Pleine largeur (tous écrans)
-          pour ne pas casser la grille à 4 colonnes des cartes ci-dessus. */}
-      <Link
-        href="/emails"
-        className="flex items-center gap-4 rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-gray-50 active:bg-gray-100"
-      >
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <svg
-            viewBox="0 0 24 24"
-            className="h-6 w-6"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <rect x="3" y="5" width="18" height="14" rx="2" />
-            <path d="m3 7 9 6 9-6" />
-          </svg>
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">Adresse e-mail jetable</span>
-          <span className="block text-sm text-muted">
-            Reçois un code de vérification par e-mail, sans donner ta vraie
-            adresse.
-          </span>
-        </span>
-        <svg
-          viewBox="0 0 24 24"
-          className="h-5 w-5 shrink-0 text-muted"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m9 6 6 6-6 6" />
-        </svg>
-      </Link>
 
       {/* Parrainage — canal de croissance le moins cher et le moins risqué.
           Mis en avant ICI parce que la page /affiliate était invisible :
@@ -276,11 +265,13 @@ export default async function DashboardPage({
    chevron. Toute la ligne est le lien — la cible tactile fait ~64 px. */
 function QuickRow({
   icons,
+  icon,
   title,
   desc,
   href,
 }: {
-  icons: string[];
+  icons?: string[];
+  icon?: React.ReactNode;
   title: string;
   desc: string;
   href: string;
@@ -290,7 +281,13 @@ function QuickRow({
       href={href}
       className="flex items-center gap-3 rounded-xl border border-border bg-white p-3 transition-colors active:bg-gray-50"
     >
-      <BrandStack codes={icons} size="h-8 w-8" />
+      {icon ? (
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+          {icon}
+        </span>
+      ) : (
+        <BrandStack codes={icons ?? []} size="h-8 w-8" />
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold">{title}</span>
         <span className="block truncate text-xs text-muted">{desc}</span>
@@ -313,6 +310,7 @@ function QuickRow({
 
 function QuickCard({
   icons,
+  icon,
   title,
   desc,
   href,
@@ -320,7 +318,8 @@ function QuickCard({
   outline = false,
   accent = false,
 }: {
-  icons: string[];
+  icons?: string[];
+  icon?: React.ReactNode;
   title: string;
   desc: string;
   href: string;
@@ -332,7 +331,13 @@ function QuickCard({
   return (
     <Card className="flex flex-col justify-between p-4">
       <div>
-        <BrandStack codes={icons} />
+        {icon ? (
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+            {icon}
+          </span>
+        ) : (
+          <BrandStack codes={icons ?? []} />
+        )}
         <p className="mt-3 font-medium">{title}</p>
         <p className="mt-1 text-sm text-muted">{desc}</p>
       </div>
