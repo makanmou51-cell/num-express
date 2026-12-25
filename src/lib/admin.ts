@@ -141,25 +141,31 @@ export async function getUserDetail(id: string) {
   });
   if (!user) return null;
 
-  const [transactions, activations, rentals] = await Promise.all([
-    prisma.transaction.findMany({
-      where: { userId: id },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-    }),
-    prisma.activation.findMany({
-      where: { userId: id },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-    }),
-    prisma.rental.findMany({
-      where: { userId: id },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-    }),
-  ]);
+  const [transactions, activations, rentals, emailActivations] =
+    await Promise.all([
+      prisma.transaction.findMany({
+        where: { userId: id },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+      prisma.activation.findMany({
+        where: { userId: id },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+      prisma.rental.findMany({
+        where: { userId: id },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+      prisma.emailActivation.findMany({
+        where: { userId: id },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+    ]);
 
-  return { user, transactions, activations, rentals };
+  return { user, transactions, activations, rentals, emailActivations };
 }
 
 /**

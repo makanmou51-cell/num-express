@@ -9,8 +9,27 @@ import { formatXof } from "@/lib/pricing";
 import { AdjustBalanceForm, RoleForm, EmailForm } from "./user-actions";
 import { ConfirmEmailButton } from "../confirm-email-button";
 import { UserActivity } from "./user-activity";
+import { EmailRefundButton } from "./email-refund-button";
+import { formatWhen } from "@/lib/datetime";
 
 export const metadata: Metadata = { title: "Admin — Utilisateur" };
+
+/** Petite pastille d'état d'une adresse e-mail (fiche admin). */
+function EmailStatusPill({ status }: { status: string }) {
+  const map: Record<string, { cls: string; label: string }> = {
+    WAITING: { cls: "bg-amber-100 text-amber-800", label: "En attente" },
+    RECEIVED: { cls: "bg-green-100 text-green-700", label: "Reçu" },
+    CANCELLED: { cls: "bg-gray-100 text-gray-600", label: "Remboursé" },
+  };
+  const s = map[status] ?? map.CANCELLED;
+  return (
+    <span
+      className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${s.cls}`}
+    >
+      {s.label}
+    </span>
+  );
+}
 
 export default async function AdminUserPage({
   params,
@@ -25,7 +44,7 @@ export default async function AdminUserPage({
   await refundExpiredForUser(id);
   const detail = await getUserDetail(id);
   if (!detail) notFound();
-  const { user, transactions, activations, rentals } = detail;
+  const { user, transactions, activations, rentals, emailActivations } = detail;
 
   return (
     <div className="space-y-6">
@@ -146,6 +165,40 @@ export default async function AdminUserPage({
           })),
         ].sort((x, y) => y.createdAt.localeCompare(x.createdAt))}
       />
+
+      {emailActivations.length > 0 && (
+        <Card className="p-5">
+          <h2 className="mb-3 font-semibold">Adresses e-mail</h2>
+          <ul className="divide-y">
+            {emailActivations.map((e) => (
+              <li key={e.id} className="flex items-center gap-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p
+                    className="truncate text-sm font-medium"
+                    data-clarity-mask="true"
+                  >
+                    {e.address || `@${e.domain}`}
+                  </p>
+                  <p className="truncate text-xs text-muted">
+                    {e.site} · {formatWhen(e.createdAt.toISOString())} ·{" "}
+                    {formatXof(e.priceXof)}
+                  </p>
+                  {e.code && (
+                    <p className="text-xs" data-clarity-mask="true">
+                      <span className="text-muted">Code : </span>
+                      <span className="font-mono font-semibold text-primary">
+                        {e.code}
+                      </span>
+                    </p>
+                  )}
+                </div>
+                <EmailStatusPill status={e.status} />
+                {e.status === "WAITING" && <EmailRefundButton id={e.id} />}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
     </div>
   );
 }

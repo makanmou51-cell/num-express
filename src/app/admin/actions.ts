@@ -10,6 +10,7 @@ import {
   confirmUserEmail,
 } from "@/lib/admin";
 import { adminRefundRental } from "@/lib/rentals";
+import { adminRefundEmail } from "@/lib/emails";
 import { updateSettings, SETTING_KEYS, type AppSettings } from "@/lib/settings";
 import { InsufficientFundsError } from "@/lib/wallet";
 import type { ActionState } from "@/lib/forms";
@@ -117,6 +118,14 @@ export async function refundRentalAction(
   await requireAdmin();
   if (!id) return { ok: false, message: "Location introuvable." };
   return adminRefundRental(id);
+}
+
+export async function refundEmailAction(
+  id: string,
+): Promise<{ ok: boolean; message?: string }> {
+  await requireAdmin();
+  if (!id) return { ok: false, message: "Adresse introuvable." };
+  return adminRefundEmail(id);
 }
 
 export async function updateSettingsAction(

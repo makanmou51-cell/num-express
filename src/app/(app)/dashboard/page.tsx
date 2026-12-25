@@ -165,6 +165,48 @@ export default async function DashboardPage({
         />
       </div>
 
+      {/* Adresse e-mail jetable — nouveau produit. Pleine largeur (tous écrans)
+          pour ne pas casser la grille à 4 colonnes des cartes ci-dessus. */}
+      <Link
+        href="/emails"
+        className="flex items-center gap-4 rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-gray-50 active:bg-gray-100"
+      >
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <svg
+            viewBox="0 0 24 24"
+            className="h-6 w-6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="m3 7 9 6 9-6" />
+          </svg>
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">Adresse e-mail jetable</span>
+          <span className="block text-sm text-muted">
+            Reçois un code de vérification par e-mail, sans donner ta vraie
+            adresse.
+          </span>
+        </span>
+        <svg
+          viewBox="0 0 24 24"
+          className="h-5 w-5 shrink-0 text-muted"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </Link>
+
       {/* Parrainage — canal de croissance le moins cher et le moins risqué.
           Mis en avant ICI parce que la page /affiliate était invisible :
           personne ne la trouvait, donc personne ne partageait. */}

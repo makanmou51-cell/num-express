@@ -107,6 +107,12 @@ const ic = {
       <path d="M15 8h3M15 12h3M5 16c.8-1.3 2.3-2 4-2s3.2.7 4 2" />
     </svg>
   ),
+  mail: (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3 7 9 6 9-6" />
+    </svg>
+  ),
   user: (
     <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="12" cy="8" r="4" />
@@ -175,6 +181,12 @@ export default async function PlusPage() {
             icon={ic.accounts}
             title="Comptes réseaux sociaux"
             sub="TikTok, Facebook, Instagram — livrés"
+          />
+          <Row
+            href="/emails"
+            icon={ic.mail}
+            title="Adresse e-mail jetable"
+            sub="Recevoir un code de vérification par e-mail"
           />
         </div>
       </section>

@@ -102,6 +102,10 @@ export const env = {
   heroSms: {
     apiKey: str("HEROSMS_API_KEY"),
     baseUrl: str("HEROSMS_BASE_URL", "https://hero-sms.com/stubs/handler_api.php"),
+    // API REST moderne (OpenAPI 3.2). MÊME clé que l'ancienne, mais en-tête
+    // `Authorization: ApiKey <clé>` (pas Bearer). C'est la seule API qui expose
+    // les adresses e-mail jetables (section `Emails`), absentes du handler_api.
+    restBaseUrl: str("HEROSMS_REST_BASE_URL", "https://hero-sms.com/api/v1"),
     // Devise de facturation du compte HeroSMS (pour la conversion en F CFA).
     currency: str("HEROSMS_CURRENCY", "USD"),
   },
@@ -151,6 +155,10 @@ export const env = {
     // Bénéfice fixe (F CFA) par numéro LOUÉ (location), quelle que soit la durée
     // (1 à 30 jours). Marge dédiée, distincte des activations.
     heroSmsRentProfitXof: num("HEROSMS_RENT_PROFIT_XOF", 5000),
+    // Bénéfice fixe (F CFA) par ADRESSE E-MAIL JETABLE (activation e-mail
+    // HeroSMS). Le coût amont est minuscule ($0.01–0.045) : le prix public est
+    // donc ~marge + quelques francs. Marge dédiée, distincte des SMS.
+    emailProfitXof: num("EMAIL_PROFIT_XOF", 1500),
     // Stock minimum pour qu'un FOURNISSEUR soit ciblable. Bas (20) car sur
     // WhatsApp les fournisseurs FIABLES sont les chers, à petit stock (20-37) —
     // les gros lots bon marché ne délivrent pas. On les rend donc ciblables.
