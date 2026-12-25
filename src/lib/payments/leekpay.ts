@@ -228,18 +228,51 @@ export const leekpayProvider: PaymentProvider = {
     rawBody: string,
     headers: Headers,
   ): Promise<WebhookResult | null> {
-    // 1) Signature avec le secret webhook DÉDIÉ (jamais la clé publique).
+    /* 1) Signature V2 — en-tête `X-LeekPay-Signature-V2` au format
+       « t=<unix>,v1=<hex> ». Le secret webhook DÉDIÉ (whsec_…) signe
+       `${t}.${corps brut}` en HMAC-SHA256. On exige aussi un horodatage FRAIS
+       (< 5 min) pour couper les rejeux.
+
+       On ne vérifie PLUS l'ancien en-tête `X-LeekPay-Signature` : LeekPay le
+       documente comme signé avec la clé PUBLIQUE (donc falsifiable) et en voie
+       de suppression — le « vérifier » donnerait une fausse confiance.
+
+       Important : cette signature n'est qu'une couche de défense en profondeur.
+       Le VRAI verrou reste la re-vérification autoritative du statut ET du
+       montant via l'API authentifiée (plus bas) — c'est elle qui rend une forge
+       impossible, signature ou pas. */
     const webhookSecret = env.payment.leekpay.webhookSecret;
-    const signature = (headers.get("x-leekpay-signature") ?? "").trim();
     if (webhookSecret) {
-      const expected = crypto
-        .createHmac("sha256", webhookSecret)
-        .update(rawBody)
-        .digest("hex");
-      const ok =
-        signature.length === expected.length &&
-        crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
-      if (!ok) throw new Error("Signature LeekPay invalide.");
+      const v2 = (headers.get("x-leekpay-signature-v2") ?? "").trim();
+      if (v2) {
+        const parts = Object.fromEntries(
+          v2.split(",").map((kv) => {
+            const j = kv.indexOf("=");
+            return [kv.slice(0, j).trim(), kv.slice(j + 1).trim()];
+          }),
+        ) as { t?: string; v1?: string };
+        const provided = parts.v1 ?? "";
+        const expected = crypto
+          .createHmac("sha256", webhookSecret)
+          .update(`${parts.t}.${rawBody}`)
+          .digest("hex");
+        const sigOk =
+          provided.length === expected.length &&
+          crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+        const ts = Number(parts.t);
+        const fresh =
+          Number.isFinite(ts) && Math.abs(Date.now() / 1000 - ts) < 300;
+        if (!sigOk || !fresh) {
+          throw new Error("Signature LeekPay (V2) invalide ou périmée.");
+        }
+      } else {
+        /* Secret configuré mais pas d'en-tête V2 : on NE bloque PAS (LeekPay
+           peut n'envoyer le V2 qu'après migration de compte). La re-vérif
+           autoritative ci-dessous reste le verrou ; on trace pour le repérer. */
+        console.warn(
+          "[leekpay webhook] secret configuré mais en-tête X-LeekPay-Signature-V2 absent — on s'appuie sur la re-vérif API.",
+        );
+      }
     }
 
     // 2) On NE fait PAS confiance au payload (statut/montant falsifiables) :
