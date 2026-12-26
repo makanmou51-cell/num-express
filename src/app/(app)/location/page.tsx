@@ -15,6 +15,7 @@ import { ServiceIcon } from "@/components/service-icon";
 import { formatXof } from "@/lib/pricing";
 import { RentServices } from "./rent-services";
 import { RentCountryList } from "./rent-country-list";
+import { Breadcrumb } from "@/components/breadcrumb";
 
 // Le catalogue location interroge plusieurs pays : on laisse le temps.
 export const maxDuration = 60;
@@ -56,6 +57,7 @@ export default async function LocationPage({
 
   return (
     <div className="space-y-5">
+      <Breadcrumb current="Location de numéro" />
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Louer un numéro dédié</h1>

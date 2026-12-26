@@ -14,6 +14,7 @@ import { Alert, Card } from "@/components/ui";
 import { formatXof } from "@/lib/pricing";
 import { SitePicker } from "./site-picker";
 import { DomainList } from "./domain-list";
+import { Breadcrumb } from "@/components/breadcrumb";
 
 // Le catalogue de domaines fait un appel réseau : on laisse de la marge.
 export const maxDuration = 30;
@@ -71,6 +72,7 @@ export default async function EmailsPage({
 
   return (
     <div className="space-y-5">
+      <Breadcrumb current="Adresse e-mail" />
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Adresse e-mail jetable</h1>

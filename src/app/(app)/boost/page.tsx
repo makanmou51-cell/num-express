@@ -7,6 +7,7 @@ import { BOOST_CATALOG, tierIsLive } from "@/lib/boost/catalog";
 import { listBoostOrders, refreshUserBoosts } from "@/lib/boost/orders";
 import { BoostForm } from "./boost-form";
 import { BoostOrders } from "./boost-orders";
+import { Breadcrumb } from "@/components/breadcrumb";
 
 export const metadata: Metadata = { title: "Boost réseaux sociaux" };
 export const maxDuration = 60;
@@ -28,6 +29,7 @@ export default async function BoostPage() {
 
   return (
     <div className="space-y-6">
+      <Breadcrumb current="Boost réseaux" />
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">
           Boost réseaux sociaux

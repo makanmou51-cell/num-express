@@ -13,6 +13,7 @@ import {
   refreshUserAccountOrders,
 } from "@/lib/acckit/orders";
 import { CatalogBrowser } from "./catalog-browser";
+import { Breadcrumb } from "@/components/breadcrumb";
 
 export const metadata: Metadata = { title: "Comptes réseaux sociaux" };
 /* /buy peut mettre jusqu'à ~50 s chez AccKit (fournisseur lent). Sans ce
@@ -55,6 +56,7 @@ export default async function ComptesPage() {
 
   return (
     <div className="space-y-8">
+      <Breadcrumb current="Comptes réseaux sociaux" />
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">
           Comptes réseaux sociaux

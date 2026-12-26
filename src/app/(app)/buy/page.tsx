@@ -13,6 +13,7 @@ import { ACTIVATION_TTL_MIN } from "@/lib/activations";
 import { formatXof } from "@/lib/pricing";
 import { BuyWizard } from "./buy-wizard";
 import { BuySkeleton } from "./buy-skeleton";
+import { Breadcrumb } from "@/components/breadcrumb";
 
 export const metadata: Metadata = { title: "Acheter un numéro" };
 export const maxDuration = 60;
@@ -41,6 +42,7 @@ export default async function BuyPage() {
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
+      <Breadcrumb current="Numéro virtuel" />
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
