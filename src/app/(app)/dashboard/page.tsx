@@ -4,51 +4,13 @@ import { PushOptIn } from "@/components/push-optin";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { listActivations, refundExpiredForUser } from "@/lib/activations";
+import { EMAILS_ENABLED } from "@/lib/emails";
+import { RENTALS_ENABLED } from "@/lib/rentals";
 import { Alert, Card, ButtonLink } from "@/components/ui";
-import { ServiceIcon } from "@/components/service-icon";
 import { formatXof } from "@/lib/pricing";
 import { VerifyBanner } from "@/components/verify-banner";
 import { RecentActivations } from "./recent-activations";
-import Link from "next/link";
-
-/* Vrais logos officiels (ServiceIcon / Simple Icons) en pile façon « apps » :
-   le client reconnaît les marques d'un coup d'œil — fini les pictogrammes
-   génériques en carrés teintés. */
-function BrandStack({
-  codes,
-  size = "h-9 w-9",
-}: {
-  codes: string[];
-  size?: string;
-}) {
-  return (
-    <span className="flex -space-x-2">
-      {codes.map((c) => (
-        <ServiceIcon key={c} code={c} className={`${size} ring-2 ring-white`} />
-      ))}
-    </span>
-  );
-}
-
-/* Glyphe e-mail — l'adresse jetable n'a pas de logo de marque comme les
-   autres produits ; on met une enveloppe dans une pastille d'accent. */
-function MailGlyph() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className="h-5 w-5"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="5" width="18" height="14" rx="2" />
-      <path d="m3 7 9 6 9-6" />
-    </svg>
-  );
-}
+import { ToolGrid } from "./tool-grid";
 
 export default async function DashboardPage({
   searchParams,
@@ -68,15 +30,12 @@ export default async function DashboardPage({
   const recent = (await listActivations(user.id, 20)) ?? [];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {error && <Alert variant="error">{error}</Alert>}
-      {/* Conversion « inscription terminee » : ne se declenche qu'au premier
-          passage apres l'inscription (?bienvenue=1), une seule fois. Sans ce
-          rendu, le pixel Meta/TikTok ne comptait AUCUNE inscription. */}
+      {/* Conversion « inscription terminée » : une seule fois après l'inscription. */}
       {bienvenue && <TrackOnce event="CompleteRegistration" />}
 
-      {/* Recrutement d abonnés aux notifications. Ne declenche rien tout
-          seul : la demande du navigateur n arrive qu au clic. */}
+      {/* Recrutement d'abonnés aux notifications (la demande n'arrive qu'au clic). */}
       <PushOptIn variant="banner" />
       {!user.emailVerifiedAt && (
         <VerifyBanner
@@ -85,162 +44,30 @@ export default async function DashboardPage({
         />
       )}
 
-      {/* Mobile : TOUT tient sans scroll — solde compact puis les 3 services
-          en raccourcis d'une ligne. Les grandes cartes n'arrivent qu'à
-          partir de sm. */}
-      <div className="grid gap-2 sm:hidden">
-        <div className="overflow-hidden rounded-2xl bg-[#06241A] p-4 text-white">
-          <p className="text-sm text-white/70">
-            Bonjour{user.name ? ` ${user.name}` : ""} · Solde disponible
+      {/* Solde — bandeau pleine largeur, puis la grille d'outils. */}
+      <div className="overflow-hidden rounded-2xl bg-[#06241A] p-4 text-white sm:p-5">
+        <p className="text-sm text-white/70">
+          Bonjour{user.name ? ` ${user.name}` : ""} · Solde disponible
+        </p>
+        <div className="mt-1 flex items-center justify-between gap-3">
+          <p className="text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">
+            {formatXof(balance)}
           </p>
-          <div className="mt-1 flex items-center justify-between gap-3">
-            <p className="text-2xl font-semibold tabular-nums tracking-tight">
-              {formatXof(balance)}
-            </p>
-            <ButtonLink
-              href="/wallet"
-              size="sm"
-              variant="outline"
-              className="border-transparent bg-white text-primary-dark hover:bg-white/90"
-            >
-              Recharger
-            </ButtonLink>
-          </div>
-        </div>
-        <QuickRow
-          icons={["wa", "tg", "go"]}
-          title="Acheter un numéro"
-          desc="Code SMS en quelques secondes"
-          href="/buy"
-        />
-        <QuickRow
-          icon={<MailGlyph />}
-          title="Adresse e-mail jetable"
-          desc="Recevoir un code par e-mail"
-          href="/emails"
-        />
-        <QuickRow
-          icons={["lf", "ig", "fb"]}
-          title="Boost réseaux"
-          desc="Followers, likes et vues"
-          href="/boost"
-        />
-        <QuickRow
-          icons={["fb", "lf", "ig"]}
-          title="Comptes réseaux sociaux"
-          desc="TikTok, Facebook Europe, Instagram"
-          href="/comptes"
-        />
-      </div>
-
-      {/* Tablette et PC : bandeau solde pleine largeur, puis les quatre
-          produits sur une seule ligne (4 colonnes). L'adresse e-mail est une
-          carte comme les autres, juste à côté de l'achat de numéro. */}
-      <div className="hidden sm:block">
-        <div className="overflow-hidden rounded-2xl bg-[#06241A] p-4 text-white">
-          <p className="text-sm text-white/70">
-            Bonjour{user.name ? ` ${user.name}` : ""} · Solde disponible
-          </p>
-          <div className="mt-1 flex items-center justify-between gap-3">
-            <p className="text-2xl font-semibold tabular-nums tracking-tight">
-              {formatXof(balance)}
-            </p>
-            <ButtonLink
-              href="/wallet"
-              size="sm"
-              variant="outline"
-              className="border-transparent bg-white text-primary-dark hover:bg-white/90"
-            >
-              Recharger
-            </ButtonLink>
-          </div>
-        </div>
-
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {/* L'action qui fait gagner de l'argent : en accent (orange). */}
-          <QuickCard
-            icons={["wa", "tg", "go"]}
-            title="Acheter un numéro"
-            desc="Code SMS en quelques secondes, ou numéro dédié en location."
-            href="/buy"
-            cta="Acheter un numéro"
-            accent
-          />
-
-          <QuickCard
-            icon={<MailGlyph />}
-            title="Adresse e-mail jetable"
-            desc="Reçois un code de vérification par e-mail, sans ta vraie adresse."
-            href="/emails"
-            cta="Recevoir un code"
-            outline
-          />
-
-          <QuickCard
-            icons={["lf", "ig", "fb"]}
-            title="Boost réseaux"
-            desc="Followers, likes et vues pour tes réseaux."
-            href="/boost"
-            cta="Booster"
-            outline
-          />
-
-          <QuickCard
-            icons={["fb", "lf", "ig"]}
-            title="Comptes réseaux sociaux"
-            desc="Comptes TikTok, Facebook Europe et Instagram, livrés immédiatement."
-            href="/comptes"
-            cta="Parcourir"
-            outline
-          />
-        </div>
-      </div>
-
-      {/* Parrainage — canal de croissance le moins cher et le moins risqué.
-          Mis en avant ICI parce que la page /affiliate était invisible :
-          personne ne la trouvait, donc personne ne partageait. */}
-      <Link
-        href="/affiliate"
-        className="flex items-center gap-4 rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-gray-50 active:bg-gray-100"
-      >
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <svg
-            viewBox="0 0 24 24"
-            className="h-6 w-6"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+          <ButtonLink
+            href="/wallet"
+            size="sm"
+            variant="outline"
+            className="border-transparent bg-white text-primary-dark hover:bg-white/90"
           >
-            <rect x="3" y="8" width="18" height="4" rx="1" />
-            <path d="M12 8v13M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7" />
-            <path d="M12 8S10.5 3 8 3a2 2 0 0 0 0 4h4zM12 8s1.5-5 4-5a2 2 0 0 1 0 4h-4z" />
-          </svg>
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">
-            Parraine tes amis, gagne de l&apos;argent
-          </span>
-          <span className="block text-sm text-muted">
-            Tu gagnes sur chacun de leurs achats — partage ton lien en 1 clic.
-          </span>
-        </span>
-        <svg
-          viewBox="0 0 24 24"
-          className="h-5 w-5 shrink-0 text-muted"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m9 6 6 6-6 6" />
-        </svg>
-      </Link>
+            Recharger
+          </ButtonLink>
+        </div>
+      </div>
 
+      {/* Nos outils — chaque offre est une tuile à icône 3D. */}
+      <ToolGrid showEmail={EMAILS_ENABLED} showLocation={RENTALS_ENABLED} />
+
+      {/* Codes récents */}
       <Card className="p-5">
         <RecentActivations
           activations={recent.map((a) => ({
@@ -258,97 +85,5 @@ export default async function DashboardPage({
         />
       </Card>
     </div>
-  );
-}
-
-/* Raccourci d'une ligne (mobile) : logos + titre + description tronquée +
-   chevron. Toute la ligne est le lien — la cible tactile fait ~64 px. */
-function QuickRow({
-  icons,
-  icon,
-  title,
-  desc,
-  href,
-}: {
-  icons?: string[];
-  icon?: React.ReactNode;
-  title: string;
-  desc: string;
-  href: string;
-}) {
-  return (
-    <Link
-      href={href}
-      className="flex items-center gap-3 rounded-xl border border-border bg-white p-3 transition-colors active:bg-gray-50"
-    >
-      {icon ? (
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          {icon}
-        </span>
-      ) : (
-        <BrandStack codes={icons ?? []} size="h-8 w-8" />
-      )}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">{title}</span>
-        <span className="block truncate text-xs text-muted">{desc}</span>
-      </span>
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5 shrink-0 text-muted"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m9 6 6 6-6 6" />
-      </svg>
-    </Link>
-  );
-}
-
-function QuickCard({
-  icons,
-  icon,
-  title,
-  desc,
-  href,
-  cta,
-  outline = false,
-  accent = false,
-}: {
-  icons?: string[];
-  icon?: React.ReactNode;
-  title: string;
-  desc: string;
-  href: string;
-  cta: string;
-  outline?: boolean;
-  /** Action dominante de l'écran : bouton orange. */
-  accent?: boolean;
-}) {
-  return (
-    <Card className="flex flex-col justify-between p-4">
-      <div>
-        {icon ? (
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
-            {icon}
-          </span>
-        ) : (
-          <BrandStack codes={icons ?? []} />
-        )}
-        <p className="mt-3 font-medium">{title}</p>
-        <p className="mt-1 text-sm text-muted">{desc}</p>
-      </div>
-      <ButtonLink
-        href={href}
-        size="sm"
-        variant={accent ? "accent" : outline ? "outline" : "primary"}
-        className="mt-3 w-full"
-      >
-        {cta}
-      </ButtonLink>
-    </Card>
   );
 }
