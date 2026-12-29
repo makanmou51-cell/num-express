@@ -232,6 +232,32 @@ export function BoostForm({
           <div className="space-y-2">
             {network.services.map((s) => {
               const from = Math.min(...s.tiers.map((t) => t.pricePer1000Xof));
+              /* Service suspendu : on le laisse VISIBLE plutôt que de le
+                 retirer. Un produit qui disparaît donne l'impression qu'on
+                 ne le vend plus ; une carte grisée avec sa raison dit au
+                 client que c'est temporaire et pourquoi. */
+              if (s.paused) {
+                return (
+                  <div
+                    key={s.key}
+                    aria-disabled="true"
+                    className="w-full rounded-xl border border-border bg-gray-50 px-4 py-3 text-left"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium text-muted">{s.label}</p>
+                        <p className="mt-0.5 font-mono text-xs tabular-nums text-muted">
+                          à partir de {formatXof(from)} / 1 000
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">
+                        Indisponible
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-muted">{s.paused}</p>
+                  </div>
+                );
+              }
               return (
                 <button
                   key={s.key}

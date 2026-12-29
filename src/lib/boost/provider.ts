@@ -337,7 +337,21 @@ export const smm = {
     return { refillId: String(j.refill) };
   },
 
-  /** Annule une commande (et la fait rembourser par le panel). AccKit seulement. */
+  /**
+   * Annule une commande (et la fait rembourser par le panel). AccKit seulement.
+   *
+   * ATTENTION au nom du parametre : AccKit attend `order` au SINGULIER, pas
+   * `orders` comme le veut la spec Perfect Panel. Avec `orders`, AccKit
+   * ignore le champ et repond « Incorrect order ID » pour TOUTE commande, y
+   * compris une commande bien vivante — l'erreur ment sur sa cause et donne
+   * l'impression que l'identifiant est faux. Verifie en direct le 2026-12-29 :
+   *   orders=357 -> 404 « Incorrect order ID »
+   *   order=357  -> 400 « Service does not support cancel »  (la vraie reponse)
+   *
+   * Tous les services ne sont pas annulables : ceux marques « Garantie :
+   * Aucune » renvoient « Service does not support cancel ». L'appelant doit
+   * donc traiter l'echec comme normal et rembourser le client de sa poche.
+   */
   async cancel(provider: BoostProviderKey, orderId: string): Promise<void> {
     const cfg = configFor(provider);
     if (!cfg.canCancel) {
@@ -347,7 +361,7 @@ export const smm = {
         `${cfg.label} ne sait pas annuler une commande par API.`,
       );
     }
-    await call(provider, { action: "cancel", orders: orderId });
+    await call(provider, { action: "cancel", order: orderId });
   },
 };
 

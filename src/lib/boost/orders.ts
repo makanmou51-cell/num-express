@@ -66,6 +66,15 @@ export async function placeBoostOrder(
   }
   const { network: n, service: s, tier: t } = found;
 
+  /* Service SUSPENDU a la main : la livraison ne part plus alors que le
+     catalogue est techniquement valide. Le refus doit vivre ICI et pas
+     seulement dans la page : cacher un bouton n'empeche personne de rejouer
+     la requete, et encaisser ce qu'on ne peut pas livrer est precisement ce
+     qu'on cherche a eviter. On renvoie la raison telle quelle au client. */
+  if (s.paused) {
+    throw new BoostError("UNAVAILABLE", s.paused);
+  }
+
   const link = input.link.trim();
   if (!/^https?:\/\/.+/i.test(link)) {
     throw new BoostError(

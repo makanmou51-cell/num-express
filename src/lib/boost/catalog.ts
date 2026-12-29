@@ -59,6 +59,15 @@ export interface BoostCatalogService {
   key: string;
   label: string;
   linkHint: string;
+  /**
+   * Service SUSPENDU : la raison, affichée au client. Sert quand la
+   * livraison ne part plus alors que le catalogue est techniquement bon —
+   * typiquement un blocage côté réseau social, qui touche TOUS les
+   * fournisseurs à la fois. Le service reste visible mais n'est plus
+   * commandable : le client comprend pourquoi, au lieu de voir le produit
+   * disparaître sans explication. Laisser vide = service normal.
+   */
+  paused?: string;
   tiers: BoostCatalogTier[];
 }
 export interface BoostCatalogNetwork {
@@ -85,6 +94,8 @@ export interface BoostService {
   key: string;
   label: string;
   linkHint: string;
+  /** Raison de la suspension, ou absent si le service est commandable. */
+  paused?: string;
   tiers: BoostTier[];
 }
 export interface BoostNetwork {
@@ -152,7 +163,7 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
             key: "standard",
             label: "Standard",
             pricePer1000Xof: 100,
-            acckit: { serviceId: 8526, min: 1000, max: 1000000, costPer1000Xof: 29, eta: "0-2h", refill: "Non" },
+            acckit: { serviceId: 4430, min: 1000, max: 1000000, costPer1000Xof: 53, eta: "0-1h", refill: "Non" },
             peakerr: { serviceId: 4720, min: 1000, max: 1000000, costPer1000Xof: 10, eta: "0-1h", refill: "Non" },
           },
         ],
@@ -308,6 +319,11 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
         key: "likes",
         label: "J'aime de publication",
         linkHint: "Lien de la PUBLICATION Facebook",
+        // 
+        paused:
+          "Facebook bloque actuellement les j'aime de publication. Nos deux " +
+          "fournisseurs sont touchés : impossible de livrer pour l'instant. " +
+          "Le service revient dès que c'est débloqué.",
         tiers: [
           {
             key: "standard",
@@ -322,6 +338,13 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
         key: "reactions",
         label: "Réactions (emoji)",
         linkHint: "Lien de la PUBLICATION Facebook",
+        // Même chaîne d'approvisionnement que « J'aime de publication » :
+        // une réaction EST un j'aime de publication déguisé. Suspendu par
+        // précaution, pour ne pas encaisser ce qu'on ne peut pas livrer.
+        paused:
+          "Facebook bloque actuellement les réactions sur les publications. " +
+          "Nos deux fournisseurs sont touchés : impossible de livrer pour " +
+          "l'instant. Le service revient dès que c'est débloqué.",
         tiers: [
           {
             key: "standard",
@@ -608,6 +631,7 @@ export function resolveCatalog(provider: BoostProviderKey): BoostNetwork[] {
         key: s.key,
         label: s.label,
         linkHint: s.linkHint,
+        paused: s.paused,
         tiers: s.tiers
           .map((t) => resolveTier(t, provider))
           .filter((t): t is BoostOrderableTier => t !== null)
