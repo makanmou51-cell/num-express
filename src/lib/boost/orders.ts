@@ -1,8 +1,15 @@
 import "server-only";
 import { prisma } from "@/lib/db";
-import { peakerr, PeakerrError, normalizeStatus } from "@/lib/peakerr/client";
+import {
+  smm,
+  BoostProviderError,
+  normalizeStatus,
+  activeBoostProvider,
+  boostProviderInfo,
+  providerOf,
+} from "@/lib/boost/provider";
 import { verifierLien } from "@/lib/boost/lien";
-import { findTier, tierIsLive, boostPriceXof } from "@/lib/boost/catalog";
+import { findTier, boostPriceXof } from "@/lib/boost/catalog";
 import { applyWalletTx, InsufficientFundsError } from "@/lib/wallet";
 import { pushToUser } from "@/lib/push";
 import type { BoostOrder } from "@/generated/prisma/client";
@@ -20,18 +27,18 @@ const TERMINAL = ["COMPLETED", "PARTIAL", "CANCELED", "FAILED", "REFUNDED"];
 
 /* Au-dela de ce delai SANS LA MOINDRE LIVRAISON, on considere la commande
    morte et on rembourse le client.
-   Pourquoi c'est necessaire : Peakerr ne passe pas une commande bloquee en
+   Pourquoi c'est necessaire : un panel ne passe pas une commande bloquee en
    « annulee ». Elle reste « en cours » indefiniment. Or `refreshBoostOrder`
    ne rembourse que sur CANCELED ou FAILED — une commande qui ne demarre
    jamais n'etait donc JAMAIS remboursee, et l'argent du client restait chez
    nous sans contrepartie. Constate en production : une commande de 500 F a
    zero abonne livre depuis huit jours.
-   Peakerr n'expose pas d'annulation : on assume de rembourser sans pouvoir
-   recuperer. Apres cinq jours a zero livraison, le risque qu'elle parte
-   quand meme est negligeable devant un client qui a paye pour rien. */
+   Peakerr n'expose pas d'annulation : la, on assume de rembourser sans
+   pouvoir recuperer. AccKit, lui, sait annuler : on tente donc l'annulation
+   AVANT de rembourser, pour recuperer aussi notre mise. */
 const BLOCAGE_JOURS = 5;
 
-/** Passe une commande de boost : valide, débite le solde, envoie à Peakerr. */
+/** Passe une commande de boost : valide, débite le solde, envoie au panel. */
 export async function placeBoostOrder(
   userId: string,
   input: {
@@ -42,16 +49,23 @@ export async function placeBoostOrder(
     quantity: number;
   },
 ): Promise<BoostOrder> {
-  const found = findTier(input.network, input.service, input.tier);
-  if (!found) throw new BoostError("INVALID", "Service introuvable.");
-  const { network: n, service: s, tier: t } = found;
-
-  if (!tierIsLive(t)) {
+  const provider = activeBoostProvider();
+  const found = findTier(provider, input.network, input.service, input.tier);
+  /* Un palier absent du catalogue et un palier que le fournisseur ACTIF ne
+     sert pas sont deux choses differentes pour le client : la premiere est une
+     erreur de sa part, la seconde une indisponibilite de notre cote. */
+  if (!found) {
+    const existsAtAll = findTier("peakerr", input.network, input.service, input.tier)
+      ?? findTier("acckit", input.network, input.service, input.tier);
     throw new BoostError(
-      "UNAVAILABLE",
-      "Ce service n'est pas encore disponible.",
+      existsAtAll ? "UNAVAILABLE" : "INVALID",
+      existsAtAll
+        ? "Ce service n'est pas disponible en ce moment."
+        : "Service introuvable.",
     );
   }
+  const { network: n, service: s, tier: t } = found;
+
   const link = input.link.trim();
   if (!/^https?:\/\/.+/i.test(link)) {
     throw new BoostError(
@@ -79,6 +93,25 @@ export async function placeBoostOrder(
   }
   const priceXof = boostPriceXof(t, qty);
 
+  /* Garde-fou vente a perte. Le prix ne depend plus du cout fournisseur (il
+     est fixe a la main dans le catalogue), donc une faute de frappe sur un
+     tarif, ou une hausse chez le panel, se vendrait silencieusement a perte.
+     C'est deja arrive de justesse : les j'aime TikTok coutent 513 F/1000 chez
+     AccKit pour un prix de vente historique de 500 F. On refuse plutot que de
+     payer pour livrer. */
+  const costXof = (qty / 1000) * t.costPer1000Xof;
+  if (priceXof < costXof) {
+    console.error(
+      `[boost] vente a perte refusee : ${n.key}/${s.key}/${t.key} ` +
+        `chez ${provider} — prix ${priceXof} F < cout ${Math.ceil(costXof)} F ` +
+        `pour ${qty} unites. Corriger pricePer1000Xof dans le catalogue.`,
+    );
+    throw new BoostError(
+      "UNAVAILABLE",
+      "Ce service est momentanément indisponible. Choisis-en un autre.",
+    );
+  }
+
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { balance: true },
@@ -88,12 +121,14 @@ export async function placeBoostOrder(
     throw new BoostError("FUNDS", "Solde insuffisant. Rechargez votre compte.");
   }
 
-  // 1) Commande chez Peakerr (avant le débit : si ça échoue, rien n'est prélevé).
+  // 1) Commande chez le panel (avant le débit : si ça échoue, rien n'est prélevé).
   let orderId: string;
   try {
-    ({ orderId } = await peakerr.addOrder(t.peakerrServiceId, link, qty));
+    ({ orderId } = await smm.addOrder(provider, t.serviceId, link, qty));
   } catch (e) {
-    if (e instanceof PeakerrError) throw new BoostError("PROVIDER", e.message);
+    if (e instanceof BoostProviderError) {
+      throw new BoostError("PROVIDER", e.message);
+    }
     throw e;
   }
 
@@ -106,7 +141,10 @@ export async function placeBoostOrder(
           network: n.key,
           serviceKey: `${n.key}_${s.key}_${t.key}`,
           serviceLabel: `${n.label} · ${s.label} (${t.label})`,
-          peakerrServiceId: t.peakerrServiceId,
+          // Le fournisseur est enregistre AVEC la commande : c'est lui, et pas
+          // le fournisseur actif du jour, qu'il faudra interroger ensuite.
+          provider,
+          providerServiceId: t.serviceId,
           link,
           quantity: qty,
           priceXof,
@@ -171,7 +209,7 @@ async function refundBoost(bo: BoostOrder): Promise<void> {
   }
 }
 
-/** Interroge Peakerr pour mettre à jour l'état d'une commande (+ remboursement). */
+/** Interroge le panel pour mettre à jour l'état d'une commande (+ remboursement). */
 export async function refreshBoostOrder(
   userId: string,
   id: string,
@@ -182,7 +220,8 @@ export async function refreshBoostOrder(
 
   let st;
   try {
-    st = await peakerr.status(bo.providerOrderId);
+    // On interroge le panel QUI A RECU la commande, pas le fournisseur actif.
+    st = await smm.status(providerOf(bo.provider), bo.providerOrderId);
   } catch {
     return bo; // erreur transitoire : on réessaiera
   }
@@ -210,7 +249,7 @@ export async function refreshUserBoosts(userId: string): Promise<void> {
   for (const p of pending) await refreshBoostOrder(userId, p.id);
 }
 
-/** (Admin) Demande un refill Peakerr pour une commande (services refill=true). */
+/** (Admin) Demande un refill au panel pour une commande (services refill=true). */
 export async function refillBoostOrder(
   id: string,
 ): Promise<{ ok: boolean; message: string }> {
@@ -218,11 +257,12 @@ export async function refillBoostOrder(
   if (!bo || !bo.providerOrderId) {
     return { ok: false, message: "Commande introuvable." };
   }
+  const provider = providerOf(bo.provider);
 
   // Le statut affiché (« En attente ») peut être périmé : on relit le vrai état
-  // chez Peakerr AVANT de refiller (souvent la commande est bien livrée).
+  // chez le panel AVANT de refiller (souvent la commande est bien livrée).
   try {
-    const st = await peakerr.status(bo.providerOrderId);
+    const st = await smm.status(provider, bo.providerOrderId);
     await prisma.boostOrder.update({
       where: { id: bo.id },
       data: {
@@ -235,14 +275,26 @@ export async function refillBoostOrder(
     /* statut non lu : on tente quand même le refill */
   }
 
+  /* AccKit n'a pas d'action `refill` : plutôt qu'un échec sec, on dit où
+     cliquer. La recharge existe bien chez eux, mais seulement à la main. */
+  if (!boostProviderInfo(provider).canRefill) {
+    return {
+      ok: false,
+      message:
+        `${boostProviderInfo(provider).label} ne permet pas le refill par API. ` +
+        `Recharge à la main sur acckit.com/buff-like/history ` +
+        `(commande n° ${bo.providerOrderId}).`,
+    };
+  }
+
   try {
-    const { refillId } = await peakerr.refill(bo.providerOrderId);
+    const { refillId } = await smm.refill(provider, bo.providerOrderId);
     return {
       ok: true,
       message: `Refill demandé (réf. ${refillId}). Les abonnés perdus seront rechargés sous peu.`,
     };
   } catch (e) {
-    if (e instanceof PeakerrError) return { ok: false, message: e.message };
+    if (e instanceof BoostProviderError) return { ok: false, message: e.message };
     return { ok: false, message: "Erreur lors du refill." };
   }
 }
@@ -301,13 +353,27 @@ export async function sweepPendingBoosts(
 
       /* Commande enlisee : rien livre depuis trop longtemps. `remains` est le
          nombre d'unites restant a livrer ; s'il vaut encore la quantite
-         commandee, Peakerr n'a strictement rien fait. `refundBoost` porte sa
+         commandee, le panel n'a strictement rien fait. `refundBoost` porte sa
          propre revendication atomique, donc un double passage ne peut pas
          crediter deux fois. */
       if (apres && !apres.refunded && !TERMINAL.includes(apres.status)) {
         const jours = (Date.now() - apres.createdAt.getTime()) / 86_400_000;
         const rienLivre = (apres.remains ?? apres.quantity) >= apres.quantity;
         if (jours >= BLOCAGE_JOURS && rienLivre) {
+          /* Avant de rembourser de notre poche, on demande au panel d'annuler.
+             AccKit sait le faire (Peakerr non) : quand ca marche, le panel
+             nous rend notre mise et le remboursement client ne coute plus
+             rien. Best-effort — un echec ne doit pas empecher le client
+             d'etre rembourse, c'est lui la priorite. */
+          const prov = providerOf(apres.provider);
+          if (boostProviderInfo(prov).canCancel && apres.providerOrderId) {
+            await smm.cancel(prov, apres.providerOrderId).catch((e) => {
+              console.warn(
+                `[boost] annulation refusee pour ${apres.id} :`,
+                (e as Error).message,
+              );
+            });
+          }
           await refundBoost(apres);
           bloquees++;
           console.warn(

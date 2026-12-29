@@ -76,10 +76,11 @@ async function handle(req: Request) {
     );
   }
 
-  /* Chien de garde Boost — 1×/jour. Peakerr supprime parfois des services, et
-     les commandes de ces services échouent alors en silence (« ID invalid »).
-     On vérifie une fois par jour que tous les IDs du catalogue existent encore,
-     et on alerte l'admin par e-mail dès qu'un service meurt. Dédupliqué par
+  /* Chien de garde Boost — 1×/jour. Les panels SMM suppriment parfois des
+     services, et les commandes de ces services échouent alors en silence
+     (« ID invalid »). On vérifie une fois par jour que chaque service du
+     catalogue existe encore, reste commandable et reste rentable, et on
+     alerte l'admin par e-mail dès qu'un service casse. Dédupliqué par
      date (clé Setting) pour n'envoyer qu'UN mail par jour malgré les ticks. */
   let boostHealth: { checked: number; dead: number } | null = null;
   try {
@@ -90,14 +91,16 @@ async function handle(req: Request) {
     if (dejaFait?.value !== jour) {
       const h = await auditBoostCatalog();
       // On ne marque la journée faite QUE si le contrôle a abouti : une panne
-      // Peakerr sera réessayée au prochain passage, pas oubliée pour 24 h.
+      // du panel sera réessayée au prochain passage, pas oubliée pour 24 h.
       if (h.conclusive) {
         await prisma.setting.upsert({
           where: { key: "boost_health_run" },
           create: { key: "boost_health_run", value: jour },
           update: { value: jour },
         });
-        if (h.dead.length > 0) await sendBoostHealthAlert(h.dead);
+        if (h.dead.length > 0) {
+          await sendBoostHealthAlert(h.dead, h.providerLabel);
+        }
         boostHealth = { checked: h.checked, dead: h.dead.length };
       }
     }

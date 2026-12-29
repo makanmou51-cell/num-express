@@ -179,12 +179,22 @@ model BoostOrder {
   network          String // tiktok | instagram | facebook | ...
   serviceKey       String // clé catalogue interne (ex "tiktok_followers")
   serviceLabel     String // libellé affiché au client
-  peakerrServiceId Int // ID du service côté Peakerr
+  // Panel SMM qui a RECU cette commande : acckit | peakerr. Indispensable —
+  // l'identifiant de commande n'a de sens que chez le panel qui l'a emis, et
+  // interroger le mauvais panel renverrait « commande inexistante », donc un
+  // remboursement a tort d'une commande en cours de livraison.
+  provider          String @default("peakerr")
+  // ID du service chez ce fournisseur. La COLONNE garde son ancien nom
+  // (`peakerrServiceId`) volontairement : la renommer aurait impose de
+  // migrer la base et de deployer le code dans la meme seconde, sinon la
+  // version en ligne aurait ecrit dans une colonne disparue. Un @map coute
+  // un nom de colonne un peu vieilli et supprime tout risque de coupure.
+  providerServiceId Int    @map("peakerrServiceId")
   link             String
   quantity         Int
   priceXof         Int // montant débité à l'utilisateur
 
-  providerOrderId  String? // ID de commande Peakerr
+  providerOrderId  String? // ID de commande chez le fournisseur
   status           String  @default("PENDING") // PENDING|PROCESSING|IN_PROGRESS|COMPLETED|PARTIAL|CANCELED|FAILED|REFUNDED
   startCount       Int?
   remains          Int?

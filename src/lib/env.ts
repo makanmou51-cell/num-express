@@ -165,16 +165,29 @@ export const env = {
     minProviderStock: num("MIN_PROVIDER_STOCK", 20),
   },
 
-  // ── Boost réseaux sociaux (panel SMM Peakerr) ──
+  // ── Boost réseaux sociaux (panel SMM) ──
+  // Fournisseur ACTIF du Boost : « acckit » ou « peakerr ». Les deux parlent le
+  // même protocole (Perfect Panel : key + action), voir src/lib/boost/provider.ts.
+  // Changer cette variable suffit à basculer : chaque palier du catalogue porte
+  // l'ID de service des DEUX fournisseurs. Les commandes déjà passées, elles,
+  // restent interrogées chez le fournisseur qui les a reçues (colonne
+  // `BoostOrder.provider`) — sinon on demanderait à AccKit des nouvelles d'une
+  // commande Peakerr, et on rembourserait des commandes parfaitement vivantes.
+  boostProvider: str("BOOST_PROVIDER", "acckit").toLowerCase(),
+
   peakerr: {
     apiKey: str("PEAKERR_API_KEY"),
     baseUrl: str("PEAKERR_BASE_URL", "https://peakerr.com/api/v2"),
   },
 
-  // ── Comptes de réseaux sociaux (revendeur AccKit) ──
+  // ── Comptes de réseaux sociaux + Boost (revendeur AccKit) ──
   acckit: {
     apiKey: str("ACCKIT_API_KEY"),
     baseUrl: str("ACCKIT_BASE_URL", "https://acckit.com/api/v1"),
+    // Endpoint BOOST (SMM), distinct de l'API revendeur « comptes ». Même clé,
+    // et surtout MÊME QUOTA (60 requêtes/min par IP) : le Boost et les Comptes
+    // puisent dans le même seau.
+    smmUrl: str("ACCKIT_SMM_URL", "https://acckit.com/api/v1/smm"),
     // Combien de VND (dong) pour 1 F CFA : AccKit facture en VND.
     vndPerXof: num("ACCKIT_VND_PER_XOF", 42),
     // Bénéfice fixe par compte vendu (F CFA), ajouté au coût converti.

@@ -1,0 +1,21 @@
+-- Boost multi-fournisseur : bascule de Peakerr vers AccKit.
+--
+-- Une SEULE colonne ajoutée, et c'est voulu. L'identifiant de service garde son
+-- ancien nom de colonne (`peakerrServiceId`, exposé en `providerServiceId` via
+-- un @map côté Prisma) : le renommer aurait obligé à appliquer cette migration
+-- et à déployer le code au même instant, car la version en ligne, elle, écrit
+-- encore dans `peakerrServiceId`. Entre les deux, toute commande Boost aurait
+-- échoué APRÈS avoir déjà été payée chez le fournisseur — un client non débité,
+-- une commande sans trace, et de l'argent dépensé pour rien.
+--
+-- Telle quelle, la migration est additive et sans risque : la colonne a une
+-- valeur par défaut, donc l'ancien code (qui ignore `provider`) continue de
+-- fonctionner tel quel, et le nouveau renseigne la valeur explicitement. Elle
+-- peut donc être appliquée avant ou après le déploiement, sans coupure.
+--
+-- Le défaut 'peakerr' est le bon pour les lignes déjà en base : elles sont
+-- toutes parties chez Peakerr, et leur statut doit continuer d'être demandé à
+-- Peakerr même une fois AccKit devenu le fournisseur actif. Interroger le
+-- mauvais panel renverrait « commande inexistante », donc un remboursement à
+-- tort d'une commande en cours de livraison.
+ALTER TABLE "BoostOrder" ADD COLUMN "provider" TEXT NOT NULL DEFAULT 'peakerr';

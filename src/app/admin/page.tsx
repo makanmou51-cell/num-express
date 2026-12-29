@@ -166,7 +166,7 @@ export default async function AdminHome() {
             <dt>
               Marge Boost
               <span className="block text-xs text-muted">
-                Les prix Boost sont fixés à la main, le coût Peakerr n&apos;est
+                Les prix Boost sont fixés à la main, le coût fournisseur n&apos;est
                 pas enregistré — impossible de calculer la marge
               </span>
             </dt>

@@ -6,6 +6,7 @@ import { Card } from "@/components/ui";
 import { formatXof } from "@/lib/pricing";
 import { formatWhen } from "@/lib/datetime";
 import { RefillButton } from "./refill-button";
+import { boostProviderInfo, providerOf } from "@/lib/boost/provider";
 
 export const metadata: Metadata = { title: "Admin — Boost" };
 export const maxDuration = 60;
@@ -62,13 +63,16 @@ export default async function AdminBoostPage() {
     listAllBoostOrders(30),
   ]);
 
-  const peak = stats.peakerrBalance;
-  /* Seuil d'alerte : une commande TikTok Followers de 1000 coute ~5,80 $.
-     En dessous de 15 $ il ne reste donc que deux ou trois commandes avant
-     que TOUT echoue - c'est exactement ce qui a fait cesser les ventes sur
-     HeroSMS en aout. On le dit fort plutot que de l'ecrire en petit gris. */
-  const SEUIL_ALERTE = 15;
-  const soldeBas = peak !== null && peak.balance < SEUIL_ALERTE;
+  const bal = stats.providerBalance;
+  /* Seuil d'alerte exprime en F CFA, et plus dans la devise du panel : « 18 761 »
+     en dong ne dit rien, « 447 F CFA » dit tout de suite qu'il ne reste presque
+     rien. Repere : une commande TikTok de 1 000 abonnes coute ~3 600 F chez
+     AccKit, donc sous 10 000 F il reste deux ou trois commandes avant que TOUT
+     echoue d'un coup - exactement ce qui a fait cesser les ventes sur HeroSMS
+     en aout. On le dit fort plutot que de l'ecrire en petit gris. */
+  const SEUIL_ALERTE_XOF = 10_000;
+  const COUT_COMMANDE_TYPE_XOF = 3_600;
+  const soldeBas = bal !== null && bal.balanceXof < SEUIL_ALERTE_XOF;
 
   return (
     <div className="space-y-6">
@@ -89,20 +93,27 @@ export default async function AdminBoostPage() {
         }`}
       >
         <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-emerald-400/20 blur-2xl" />
-        <p className="text-sm text-white/70">Solde Peakerr (ton stock)</p>
-        <p className="mt-1 text-3xl font-extrabold tracking-tight">
-          {peak ? `${peak.balance.toFixed(2)}` : "—"}
+        <p className="text-sm text-white/70">
+          Solde {stats.providerLabel} (ton stock)
         </p>
+        <p className="mt-1 text-3xl font-extrabold tracking-tight">
+          {bal ? formatXof(bal.balanceXof) : "—"}
+        </p>
+        {bal && (
+          <p className="mt-0.5 text-xs text-white/60 tabular-nums">
+            soit {bal.balance.toLocaleString("fr-FR")} {bal.currency}
+          </p>
+        )}
         {soldeBas ? (
           <p className="mt-2 rounded-lg bg-white/15 px-3 py-2 text-sm font-semibold">
-            Recharge maintenant. Une commande TikTok de 1 000 abonnés coûte
-            environ 5,80 $ — il te reste{" "}
-            {Math.max(0, Math.floor(peak!.balance / 5.8))} commande(s) avant que
-            toutes les ventes Boost échouent.
+            Recharge maintenant. Une commande de 1 000 abonnés coûte environ{" "}
+            {formatXof(COUT_COMMANDE_TYPE_XOF)} — il te reste{" "}
+            {Math.max(0, Math.floor(bal!.balanceXof / COUT_COMMANDE_TYPE_XOF))}{" "}
+            commande(s) avant que toutes les ventes Boost échouent.
           </p>
         ) : (
           <p className="mt-1 text-xs text-white/60">
-            Recharge en crypto sur peakerr.com quand ça baisse.
+            {stats.providerTopupHint}
           </p>
         )}
       </div>
@@ -135,7 +146,12 @@ export default async function AdminBoostPage() {
                     <p className="truncate text-sm font-medium">
                       {o.serviceLabel}
                     </p>
+                    {/* Le panel qui a recu la commande : pendant la bascule,
+                        les anciennes restent chez Peakerr et les nouvelles
+                        partent chez AccKit. Sans ca, impossible de savoir ou
+                        aller chercher une commande qui pose probleme. */}
                     <p className="mt-0.5 truncate text-xs text-muted">
+                      {boostProviderInfo(providerOf(o.provider)).label} ·{" "}
                       {o.user.email} · {o.quantity.toLocaleString("fr-FR")} ·{" "}
                       {formatWhen(o.createdAt)}
                     </p>
@@ -150,9 +166,15 @@ export default async function AdminBoostPage() {
                   >
                     {STATUS_LABEL[o.status] ?? o.status}
                   </span>
-                  {!["REFUNDED", "CANCELED", "FAILED"].includes(o.status) && (
-                    <RefillButton id={o.id} />
-                  )}
+                  {/* Le bouton n'apparait que si le panel sait recharger par
+                      API. AccKit ne le sait pas : afficher un bouton qui
+                      echoue a tous les coups ferait croire a une panne. Pour
+                      ces commandes-la, la recharge se fait a la main sur
+                      acckit.com/buff-like/history. */}
+                  {!["REFUNDED", "CANCELED", "FAILED"].includes(o.status) &&
+                    boostProviderInfo(providerOf(o.provider)).canRefill && (
+                      <RefillButton id={o.id} />
+                    )}
                 </li>
               ))}
             </ul>

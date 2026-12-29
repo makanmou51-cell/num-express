@@ -20,7 +20,7 @@ import { getSettings } from "@/lib/settings";
  * ── Ce que ce chiffre ne contient PAS, et il faut le savoir ─────────────
  *
  * 1. LA MARGE BOOST. Les prix Boost sont fixés à la main dans le catalogue
- *    (`pricePer1000Xof`), ils ne dérivent pas d'un coût Peakerr enregistré.
+ *    (`pricePer1000Xof`), ils ne dérivent pas d'un coût fournisseur enregistré.
  *    Impossible de retrouver ce qu'une commande a coûté. Son chiffre
  *    d'affaires est donc affiché à part, sans marge.
  *

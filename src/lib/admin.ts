@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { applyWalletTx } from "@/lib/wallet";
 import { sendMail, broadcastTemplate } from "@/lib/mailer";
-import { peakerr } from "@/lib/peakerr/client";
+import { smm, boostProviderInfo } from "@/lib/boost/provider";
 import { acckit } from "@/lib/acckit/client";
 
 export interface AdminStats {
@@ -233,16 +233,17 @@ export async function confirmUserEmail(userId: string) {
   });
 }
 
-/** Statistiques Boost pour l'admin (CA, commandes, solde Peakerr). */
+/** Statistiques Boost pour l'admin (CA, commandes, solde du panel actif). */
 export async function getBoostAdminStats() {
-  const [total, revenue, byStatus, peakBal] = await Promise.all([
+  const provider = boostProviderInfo();
+  const [total, revenue, byStatus, bal] = await Promise.all([
     prisma.boostOrder.count(),
     prisma.boostOrder.aggregate({
       _sum: { priceXof: true },
       where: { refunded: false },
     }),
     prisma.boostOrder.groupBy({ by: ["status"], _count: { _all: true } }),
-    peakerr.balance().catch(() => null),
+    smm.balance().catch(() => null),
   ]);
   const counts: Record<string, number> = {};
   for (const g of byStatus) counts[g.status] = g._count._all;
@@ -256,7 +257,13 @@ export async function getBoostAdminStats() {
     revenueXof: revenue._sum.priceXof ?? 0,
     inProgress,
     done,
-    peakerrBalance: peakBal, // { balance, currency } | null
+    /* Le solde arrive dans la devise du panel (USD chez Peakerr, VND chez
+       AccKit) ET converti en F CFA : « 18 761 » ne dit rien, « 447 F CFA »
+       dit tout de suite combien de commandes il reste. */
+    providerBalance: bal, // { balance, currency, balanceXof } | null
+    providerKey: provider.key,
+    providerLabel: provider.label,
+    providerTopupHint: provider.topupHint,
   };
 }
 

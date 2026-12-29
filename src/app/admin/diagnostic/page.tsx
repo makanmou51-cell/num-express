@@ -145,14 +145,14 @@ export default async function GrizzlyDiagnosticPage() {
         )}
       </Card>
 
-      {/* Santé du Boost : Peakerr supprime parfois des services vendus, et
+      {/* Santé du Boost : un panel supprime parfois des services vendus, et
           leurs commandes échouent alors en silence (« ID invalid »). Ce
           panneau le détecte en direct ; le cron en envoie l'alerte e-mail. */}
       <Suspense
         fallback={
           <Card className="p-5">
             <p className="text-sm text-muted">
-              Vérification des services Boost chez Peakerr…
+              Vérification des services Boost chez le fournisseur…
             </p>
           </Card>
         }

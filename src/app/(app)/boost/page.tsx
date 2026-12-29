@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth";
-import { env } from "@/lib/env";
 import { Card } from "@/components/ui";
 import { IconBoost } from "@/components/icons";
-import { BOOST_CATALOG, tierIsLive } from "@/lib/boost/catalog";
+import { resolveCatalog } from "@/lib/boost/catalog";
+import { activeBoostProvider, boostProviderInfo } from "@/lib/boost/provider";
 import { listBoostOrders, refreshUserBoosts } from "@/lib/boost/orders";
 import { BoostForm } from "./boost-form";
 import { BoostOrders } from "./boost-orders";
@@ -17,15 +17,13 @@ export default async function BoostPage() {
   await refreshUserBoosts(user.id);
   const orders = await listBoostOrders(user.id, 20);
 
-  // Catalogue « live » : seulement les services dont l'ID Peakerr est renseigné.
-  const live = BOOST_CATALOG.map((n) => ({
-    ...n,
-    services: n.services
-      .map((s) => ({ ...s, tiers: s.tiers.filter(tierIsLive) }))
-      .filter((s) => s.tiers.length > 0),
-  })).filter((n) => n.services.length > 0);
-
-  const configured = Boolean(env.peakerr.apiKey) && live.length > 0;
+  /* Catalogue « live » : les services que le fournisseur ACTIF sait livrer, et
+     eux seuls. Un palier sans offre chez ce panel (commentaires Facebook,
+     partages Telegram chez AccKit) disparaît d'ici tout seul — mieux vaut un
+     service absent qu'un service affiché qui échoue à la commande. */
+  const provider = activeBoostProvider();
+  const live = resolveCatalog(provider);
+  const configured = Boolean(boostProviderInfo(provider).apiKey) && live.length > 0;
 
   return (
     <div className="space-y-6">
