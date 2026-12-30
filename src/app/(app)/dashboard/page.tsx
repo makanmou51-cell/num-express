@@ -4,6 +4,7 @@ import { PushOptIn } from "@/components/push-optin";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { listActivations, refundExpiredForUser } from "@/lib/activations";
+import { reconcilePendingTopups } from "@/lib/payments";
 import { EMAILS_ENABLED } from "@/lib/emails";
 import { RENTALS_ENABLED } from "@/lib/rentals";
 import { Alert, Card, ButtonLink } from "@/components/ui";
@@ -19,6 +20,23 @@ export default async function DashboardPage({
 }) {
   const user = await requireUser();
   const { error, bienvenue } = await searchParams;
+  /* Le client a peut-etre paye sans etre credite : le webhook du prestataire
+     peut se perdre, et la tache de fond ne passe qu'a 3 h 30 du matin. On
+     verifie ICI parce que le tableau de bord est la page ou le client atterrit
+     en revenant — sinon il doit penser a ouvrir le Portefeuille.
+     Incident reel du 2026-12-30 : 5 000 F encaisses par LeekPay a 18 h 06, le
+     client n'a pas rafraichi sa page, il est venu se plaindre et il a fallu le
+     crediter a la main.
+     Cout quasi nul : la fonction commence par chercher les recharges PENDING
+     en base ; sans aucune en attente — le cas de presque toutes les visites —
+     elle n'appelle meme pas le prestataire. Elle se borne en plus a 8 recharges
+     et 12 secondes, donc elle ne peut pas retenir l'affichage. */
+  try {
+    await reconcilePendingTopups(user.id);
+  } catch {
+    /* Prestataire injoignable : on n'empeche pas le tableau de bord de
+       s'afficher. Le client sera repris au prochain passage ou par le cron. */
+  }
   // Rembourse les numéros expirés sans code, puis relit le solde à jour.
   await refundExpiredForUser(user.id);
   const fresh = await prisma.user.findUnique({
