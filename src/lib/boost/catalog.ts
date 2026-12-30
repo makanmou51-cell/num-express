@@ -319,17 +319,19 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
         key: "likes",
         label: "J'aime de publication",
         linkHint: "Lien de la PUBLICATION Facebook",
-        // 
-        paused:
-          "Facebook bloque actuellement les j'aime de publication. Nos deux " +
-          "fournisseurs sont touchés : impossible de livrer pour l'instant. " +
-          "Le service revient dès que c'est débloqué.",
         tiers: [
           {
             key: "standard",
             label: "Haute qualité",
             pricePer1000Xof: 800,
-            acckit: { serviceId: 8010, min: 100, max: 100000, costPer1000Xof: 140, eta: "0-1h", refill: "Non" },
+            // Service verifie EN DIRECT le 2026-12-30 : commande de 1 000
+            // j'aime passee a la main sur le panneau AccKit, livree et
+            // TERMINEE en ~1 h. Les deux services voisins (#8010 a 5K/jour et
+            // #4350 a 10K/jour, tous deux « Max: 100K ») acceptent la commande,
+            // ne livrent rien, puis se font annuler par AccKit : ils ont l'air
+            // bons dans l'API et sont morts en pratique. Ne pas y revenir.
+            // ATTENTION : max 20 000 par commande, c'est la limite du service.
+            acckit: { serviceId: 8039, min: 100, max: 20000, costPer1000Xof: 145, eta: "0-1h", refill: "Non" },
             peakerr: { serviceId: 32255, min: 100, max: 100000, costPer1000Xof: 100, eta: "0-1h", refill: "Oui" },
           },
         ],
@@ -338,13 +340,14 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
         key: "reactions",
         label: "Réactions (emoji)",
         linkHint: "Lien de la PUBLICATION Facebook",
-        // Même chaîne d'approvisionnement que « J'aime de publication » :
-        // une réaction EST un j'aime de publication déguisé. Suspendu par
-        // précaution, pour ne pas encaisser ce qu'on ne peut pas livrer.
+        // Toujours ferme, mais plus pour la raison d'hier : les j'aime
+        // remarchent (service #8039). Les reactions sont desormais branchees
+        // sur la MEME famille de services (#7964, « Max: 20K / 10K par jour »),
+        // celle qui livre. Il reste a le prouver par une commande reelle avant
+        // de rouvrir a la vente : on ne vend pas sur une deduction.
         paused:
-          "Facebook bloque actuellement les réactions sur les publications. " +
-          "Nos deux fournisseurs sont touchés : impossible de livrer pour " +
-          "l'instant. Le service revient dès que c'est débloqué.",
+          "Les réactions emoji sont en vérification chez notre fournisseur. " +
+          "En attendant, « J'aime de publication » fonctionne normalement.",
         tiers: [
           {
             key: "standard",
@@ -353,7 +356,9 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
             // qu'on commande vraiment, plutôt qu'un mélange inexistant.
             label: "J'adore ❤️",
             pricePer1000Xof: 400,
-            acckit: { serviceId: 2936, min: 100, max: 500000, costPer1000Xof: 254, eta: "0-1h", refill: "Non" },
+            // #7964 au lieu de #2936 : 155 F au lieu de 254 F pour 1 000, et
+            // surtout la famille « Max: 20K / 10K par jour » qui livre.
+            acckit: { serviceId: 7964, min: 100, max: 20000, costPer1000Xof: 155, eta: "0-1h", refill: "Non" },
             peakerr: { serviceId: 32256, min: 100, max: 500000, costPer1000Xof: 70, eta: "0-30 min", refill: "Non" },
           },
         ],
