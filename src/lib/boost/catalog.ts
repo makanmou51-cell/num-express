@@ -340,14 +340,6 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
         key: "reactions",
         label: "Réactions (emoji)",
         linkHint: "Lien de la PUBLICATION Facebook",
-        // Toujours ferme, mais plus pour la raison d'hier : les j'aime
-        // remarchent (service #8039). Les reactions sont desormais branchees
-        // sur la MEME famille de services (#7964, « Max: 20K / 10K par jour »),
-        // celle qui livre. Il reste a le prouver par une commande reelle avant
-        // de rouvrir a la vente : on ne vend pas sur une deduction.
-        paused:
-          "Les réactions emoji sont en vérification chez notre fournisseur. " +
-          "En attendant, « J'aime de publication » fonctionne normalement.",
         tiers: [
           {
             key: "standard",
@@ -356,8 +348,11 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
             // qu'on commande vraiment, plutôt qu'un mélange inexistant.
             label: "J'adore ❤️",
             pricePer1000Xof: 400,
-            // #7964 au lieu de #2936 : 155 F au lieu de 254 F pour 1 000, et
-            // surtout la famille « Max: 20K / 10K par jour » qui livre.
+            // #7964 au lieu de #2936 : 155 F au lieu de 254 F pour 1 000.
+            // PROUVE EN DIRECT le 2026-12-30 : commande #368 de 10 reactions
+            // livree en ~10 min. Le candidat concurrent #10099 (« Max: 100K »,
+            // marque HOT sur le panneau) livre aussi, mais a mis PLUSIEURS
+            // HEURES pour la meme quantite. Garder #7964 pour la vitesse.
             acckit: { serviceId: 7964, min: 100, max: 20000, costPer1000Xof: 155, eta: "0-1h", refill: "Non" },
             peakerr: { serviceId: 32256, min: 100, max: 500000, costPer1000Xof: 70, eta: "0-30 min", refill: "Non" },
           },
