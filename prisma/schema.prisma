@@ -336,3 +336,35 @@ model Transaction {
   @@index([userId])
   @@index([providerRef])
 }
+
+/**
+ * SMS reçus sur un numéro Telnyx.
+ *
+ * Telnyx n'a AUCUNE API pour relire un SMS entrant : ni `/messages`, ni
+ * `/reports/mdrs` (404 tous les deux). `/detail_records` prouve l'arrivée du
+ * message et donne l'expéditeur, le coût et l'horodatage — mais PAS le texte.
+ * Le contenu ne transite que par le webhook, une seule fois. S'il n'est pas
+ * stocké à cet instant, il est définitivement perdu.
+ *
+ * D'où cette table : elle est la seule trace du texte, donc du code reçu.
+ *
+ * Pas de lien vers un utilisateur pour l'instant : le numéro appartient à num
+ * express, pas encore à un client. Le jour où on revend l'abonnement mensuel,
+ * c'est ici qu'un `userId` viendra se greffer.
+ */
+model TelnyxMessage {
+  id String @id @default(cuid())
+
+  // Identifiant du message chez Telnyx. UNIQUE : c'est lui qui rend le
+  // webhook rejouable sans créer de doublon (ils réessaient en cas d'échec).
+  providerMessageId String @unique
+
+  toNumber   String // notre numéro, au format E.164
+  fromNumber String // expéditeur
+  text       String // le SMS complet, tel que reçu
+
+  receivedAt DateTime // horodatage Telnyx (pas celui de notre serveur)
+  createdAt  DateTime @default(now())
+
+  @@index([toNumber, receivedAt])
+}

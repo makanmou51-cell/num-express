@@ -208,6 +208,26 @@ export const env = {
     profitXof: num("ACCKIT_PROFIT_XOF", 3000),
   },
 
+  // ── Numéros à l’abonnement (Telnyx) ──
+  // Piste en cours d’évaluation : un numéro américain coûte ~1 USD/mois et
+  // 0,004 USD par SMS reçu, là où un numéro HeroSMS loué au mois reviendrait à
+  // une vingtaine de milliers de francs. Rien n’est vendu tant que la réception
+  // des codes n’est pas prouvée.
+  telnyx: {
+    apiKey: str("TELNYX_API_KEY"),
+    baseUrl: str("TELNYX_BASE_URL", "https://api.telnyx.com/v2"),
+    /* Clé PUBLIQUE de signature des webhooks (Ed25519, base64). Ce n’est PAS
+       un secret : elle est conçue pour être publiée, et Telnyx la sert en
+       clair sur `GET /v2/public_key`. Elle est donc inscrite ici comme valeur
+       par défaut — sans quoi un oubli de variable d’environnement ferait
+       rejeter TOUS les webhooks en silence. Reste surchargeable au cas où
+       Telnyx la ferait tourner. */
+    publicKey: str(
+      "TELNYX_PUBLIC_KEY",
+      "Snfq+QfijM+orel7HFVSfUGFDqWQsaKpE/phH1CxNDo=",
+    ),
+  },
+
   // ── Affiliation ──
   affiliate: {
     // Part de chaque achat d'un filleul reversée au parrain (0..1).
