@@ -1,0 +1,27 @@
+-- Numéros multi-fournisseur : on ENREGISTRE le fournisseur au lieu de le deviner.
+--
+-- Jusqu'ici, le code déduisait le fournisseur d'une activation de la FORME de
+-- son identifiant : 1001SMS rend un cuid non numérique, toute la famille
+-- sms-activate (Grizzly, HeroSMS, OnlineSim) rend un nombre. L'astuce tenait
+-- tant qu'il n'y avait qu'un seul fournisseur à identifiant numérique en
+-- service. AccKit en est un TROISIÈME : « 29213 » pourrait aussi bien être une
+-- activation Grizzly qu'une location AccKit, et plus rien ne les sépare.
+--
+-- Ce n'est pas un risque théorique. Le 30 octobre, un changement de
+-- fournisseur a laissé 4 800 F CFA d'activations bloquées : les ventes de
+-- l'ancien fournisseur étaient interrogées chez le nouveau, qui répondait
+-- « activation inexistante ». Les clients ont attendu un code qui ne pouvait
+-- plus arriver, et le solde est resté immobilisé jusqu'à intervention.
+--
+-- NULL VOLONTAIREMENT, sans valeur par défaut — contrairement à la migration
+-- du Boost, où 'peakerr' était juste pour toutes les lignes existantes. Ici
+-- les lignes déjà en base viennent de fournisseurs DIFFÉRENTS selon leur date
+-- (Grizzly, puis OnlineSim, puis 1001SMS, puis HeroSMS) : leur coller une
+-- valeur unique écrirait une information fausse. NULL dit « on ne sait pas »,
+-- et le code retombe alors sur l'ancienne déduction, qui reste exacte pour
+-- elles puisque AccKit n'existait pas encore quand elles ont été créées.
+--
+-- Additive et sans coupure : l'ancien code ignore la colonne, le nouveau la
+-- renseigne à chaque achat. Elle peut être appliquée avant ou après le
+-- déploiement.
+ALTER TABLE "Activation" ADD COLUMN "provider" TEXT;

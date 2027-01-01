@@ -270,6 +270,18 @@ model Activation {
   user                 User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   providerActivationId String  @unique // id d'activation renvoyé par Grizzly
+  /// Fournisseur qui a vendu CE numéro : "grizzly" | "herosms" | "onlinesim" |
+  /// "sms1001" | "acckit". Null = vente d'avant l'ajout de la colonne.
+  ///
+  /// Avant elle, le code DEVINAIT le fournisseur d'après la FORME de
+  /// l'identifiant (1001SMS rend un identifiant non numérique, les autres un
+  /// nombre). L'astuce a déjà coûté cher : le 30 octobre, un changement de
+  /// fournisseur a laissé 4 800 F d'activations bloquées parce que les
+  /// anciennes étaient interrogées chez le nouveau. Et elle cassait pour de bon
+  /// avec AccKit, TROISIÈME fournisseur à identifiant numérique : on ne peut
+  /// plus distinguer un numéro Grizzly d'un numéro AccKit par son identifiant.
+  /// On écrit donc le fournisseur à l'achat, et on le lit au lieu de deviner.
+  provider             String?
   phoneNumber          String
   countryCode          String // code pays Grizzly (ex "0" = Russie)
   serviceCode          String // code service (ex "wa" = WhatsApp)

@@ -28,6 +28,12 @@ import {
   SMS1001_SERVICE_SLUG,
   usingSms1001,
 } from "@/lib/sms1001/catalog";
+import { acckitOtp } from "@/lib/acckit/otp-client";
+import { AccKitError } from "@/lib/acckit/client";
+import {
+  ACCKIT_OTP_SERVICE,
+  usingAcckitOtp,
+} from "@/lib/acckit/otp-catalog";
 import { applyWalletTx, InsufficientFundsError } from "@/lib/wallet";
 import { payReferralCommission } from "@/lib/affiliate";
 import { pushToUser } from "@/lib/push";
@@ -38,9 +44,37 @@ import type { Activation } from "@/generated/prisma/client";
 export const ACTIVATION_TTL_MIN =
   env.activationTtlMin > 0
     ? env.activationTtlMin
-    : usingOnlineSim || usingSms1001
+    : usingOnlineSim || usingSms1001 || usingAcckitOtp
       ? 15
       : 20;
+
+/**
+ * Fournisseur ACTIF, écrit sur chaque vente dans `Activation.provider`.
+ * C'est cette valeur — et non la forme de l'identifiant — qui dira plus tard
+ * à qui demander le code.
+ */
+export const FOURNISSEUR_ACTIF = usingAcckitOtp
+  ? "acckit"
+  : usingSms1001
+    ? "sms1001"
+    : usingOnlineSim
+      ? "onlinesim"
+      : usingHeroSms
+        ? "herosms"
+        : "grizzly";
+
+/**
+ * Ce numéro vient-il d'AccKit ?
+ *
+ * Réponse STRICTE : uniquement ce qui est écrit en base. Jamais de repli sur
+ * « le fournisseur actif », sinon on reproduirait exactement le bug du
+ * 30 octobre — les ventes de l'ancien fournisseur interrogées chez le nouveau,
+ * 4 800 F d'activations bloquées. Une vente d'avant la colonne a
+ * `provider: null` et suit donc l'ancien chemin, qui est le bon pour elle.
+ */
+function vientDAcckit(activation: Activation): boolean {
+  return activation.provider === "acckit";
+}
 
 /** Temps total accordé aux essais par opérateur avant de prendre au hasard. */
 const OPERATOR_TRY_BUDGET_MS = 7_000;
@@ -207,6 +241,47 @@ async function buyFromSms1001(
   };
 }
 
+/**
+ * Loue un numéro chez AccKit (API /otp).
+ *
+ * `offer.providerId` porte le serveur choisi par `choisirServeur` — /otp/buy
+ * le REFUSE sans (« Missing operator or server parameter »), et refuse aussi
+ * une valeur inventée (« This server is out of stock, please pick another. »).
+ *
+ * AccKit rend l'expiration en horodatage UNIX (`expires_ts`), la seule valeur
+ * fiable : le champ texte `expires_at` est à l'heure locale d'AccKit (UTC+7)
+ * et serait lu avec sept heures d'avance sous nos latitudes.
+ */
+async function buyFromAcckit(
+  serviceCode: string,
+  countryCode: string,
+  offer: CatalogOffer,
+): Promise<{
+  activationId: string;
+  phoneNumber: string;
+  operator?: string;
+  expiresAt?: Date;
+}> {
+  const slug = ACCKIT_OTP_SERVICE[serviceCode] ?? serviceCode;
+  const serveur = offer.providerId;
+  if (!serveur) {
+    throw new PurchaseError(
+      "UNAVAILABLE",
+      "Cette offre n'est plus disponible. Réessayez avec un autre pays.",
+    );
+  }
+  const o = await acckitOtp.buy(countryCode, slug, serveur);
+  return {
+    activationId: String(o.id),
+    phoneNumber: o.phone,
+    operator: o.server ?? o.operator ?? serveur,
+    expiresAt:
+      Number.isFinite(o.expires_ts) && o.expires_ts > 0
+        ? new Date(o.expires_ts * 1000)
+        : undefined,
+  };
+}
+
 /** Achète un numéro et débite l'utilisateur (atomique). */
 export async function purchaseNumber(
   userId: string,
@@ -222,6 +297,20 @@ export async function purchaseNumber(
       "Cette offre n'est plus disponible. Réessayez avec un autre pays.",
     );
   }
+
+  /* À QUI on achète : le fournisseur qui a produit CETTE offre, pas le
+     fournisseur « actif ».
+     C'est toute la différence entre un secours qui marche et un secours qui
+     ne sert à rien : quand le principal est injoignable, le catalogue et le
+     prix viennent d'AccKit, et l'achat DOIT partir chez AccKit. Acheter chez
+     le principal un pays choisi dans le catalogue d'un autre reviendrait à
+     demander « canada » à une API qui attend « 7 » — échec garanti, sur un
+     numéro pourtant disponible.
+     `usingAcckitOtp` reste dans la condition pour le cas simple où AccKit est
+     le principal : les offres sont alors estampillées « acckit » de toute
+     façon, mais la double garde évite qu'un oubli d'estampille ne fasse
+     silencieusement partir l'achat chez Grizzly. */
+  const viaAcckit = offer.provider === "acckit" || usingAcckitOtp;
 
   // 2) Vérifier le solde avant d'acheter chez le fournisseur.
   const user = await prisma.user.findUnique({
@@ -260,7 +349,12 @@ export async function purchaseNumber(
    *  TTL calculé n'est qu'un repli. */
   let expiryFromProvider: Date | undefined;
   try {
-    if (usingSms1001) {
+    if (viaAcckit) {
+      const b = await buyFromAcckit(serviceCode, countryCode, offer);
+      acquired = { activationId: b.activationId, phoneNumber: b.phoneNumber };
+      operateurObtenu = b.operator;
+      expiryFromProvider = b.expiresAt;
+    } else if (usingSms1001) {
       const b = await buyFromSms1001(serviceCode, countryCode, offer);
       acquired = { activationId: b.activationId, phoneNumber: b.phoneNumber };
       operateurObtenu = b.operator;
@@ -359,6 +453,40 @@ export async function purchaseNumber(
       acquired = got;
     }
   } catch (e) {
+    if (e instanceof AccKitError) {
+      /* État INCONNU côté AccKit : la location a PU être créée. On ne rejoue
+         JAMAIS — /otp/buy n'a pas de clé d'idempotence, et /otp/orders
+         n'existe pas, donc un doublon serait invisible ET facturé. Le client
+         n'a pas été débité : le débit n'a lieu qu'après un achat confirmé. */
+      if (e.code === "TIMEOUT" || e.code === "NETWORK" || e.code === "HTTP_5XX") {
+        throw new PurchaseError(
+          "PROVIDER",
+          "Le fournisseur a mis trop de temps à répondre. Vous n'avez pas été débité — réessayez dans quelques minutes.",
+        );
+      }
+      /* Messages métier d'AccKit, relevés en direct le 2027-01-01. Le stock
+         d'un serveur s'épuise entre l'affichage et l'achat : c'est une offre
+         indisponible, pas une panne — on invite à changer de pays plutôt que
+         d'afficher « le fournisseur a un problème ». */
+      if (/out of stock|pick another|not available|no number/i.test(e.message)) {
+        throw new PurchaseError(
+          "UNAVAILABLE",
+          "Ce pays vient d'être épuisé. Choisissez-en un autre — vous n'avez pas été débité.",
+        );
+      }
+      if (/balance|insufficient|not enough/i.test(e.message)) {
+        // C'est NOTRE portefeuille AccKit qui est vide — partagé avec le
+        // Boost, donc une commande Boost a pu le vider. Le client n'y peut rien.
+        console.error(
+          "[acckit] SOLDE FOURNISSEUR ÉPUISÉ — recharger acckit.com (portefeuille COMMUN au Boost) !",
+        );
+        throw new PurchaseError(
+          "PROVIDER",
+          "Service momentanément indisponible. Réessayez plus tard.",
+        );
+      }
+      throw new PurchaseError("PROVIDER", e.message);
+    }
     if (e instanceof OnlineSimError) {
       const unavailable = [
         "NO_NUMBER",
@@ -429,9 +557,10 @@ export async function purchaseNumber(
   // (statut 1). Sans cet appel l'activation reste en attente côté fournisseur
   // et le code peut tarder à être acheminé. Best-effort : un échec ici ne doit
   // pas faire perdre le numéro déjà acheté.
-  // (1001SMS : pas de statut à signaler — le numéro attend le SMS dès la
-  // commande.)
-  if (!usingSms1001) {
+  // (1001SMS et AccKit : pas de statut à signaler — le numéro attend le SMS
+  // dès la commande. Chez AccKit, `setStatus` n'existe même pas : son API OTP
+  // se résume à buy / check / cancel.)
+  if (!usingSms1001 && !viaAcckit) {
     try {
       await grizzly.setStatus(acquired.activationId, SET_STATUS.READY);
     } catch (e) {
@@ -446,6 +575,10 @@ export async function purchaseNumber(
         data: {
           userId,
           providerActivationId: acquired.activationId,
+          /* Qui a vendu CE numéro. Écrit à l'achat, lu au moment de demander
+             le code — au lieu de le deviner d'après la forme de
+             l'identifiant, ce qui ne distingue plus Grizzly d'AccKit. */
+          provider: viaAcckit ? "acckit" : FOURNISSEUR_ACTIF,
           phoneNumber: acquired.phoneNumber,
           countryCode,
           serviceCode,
@@ -485,7 +618,10 @@ export async function purchaseNumber(
     // Échec du débit (course sur le solde…) : libérer le numéro chez le
     // fournisseur qui l'a vendu (1001SMS rembourse alors immédiatement).
     try {
-      if (usingSms1001) {
+      if (viaAcckit) {
+        // AccKit recrédite intégralement (vérifié au franc près).
+        await acckitOtp.cancel(acquired.activationId);
+      } else if (usingSms1001) {
         await sms1001Annuler(acquired.activationId);
       } else {
         await grizzly.cancel(acquired.activationId);
@@ -618,6 +754,68 @@ export async function refreshActivation(
       activation.status,
     )
   ) {
+    return activation;
+  }
+
+  /* ── AccKit ───────────────────────────────────────────────────────────
+     Testé sur `provider`, pas sur le fournisseur actif : une vente AccKit
+     doit être lue chez AccKit même après une bascule, et une vente d'un autre
+     fournisseur ne doit jamais partir chez eux.
+
+     Pas de webhook : AccKit n'en propose aucun sur son API OTP, le sondage
+     est donc le SEUL chemin. La page de suivi interroge déjà toutes les trois
+     secondes, ce qui suffit. */
+  if (vientDAcckit(activation)) {
+    let ordre;
+    try {
+      ordre = await acckitOtp.check(activation.providerActivationId);
+    } catch {
+      return activation; // transitoire : on réessaiera au prochain sondage
+    }
+
+    if (ordre?.code) {
+      /* Revendication atomique — même parade que pour 1001SMS : plusieurs
+         sondages tournent en parallèle (page de suivi, tableau de bord,
+         cron) et sans la condition dans le WHERE, chacun verserait la
+         commission de parrainage. */
+      const claim = await prisma.activation.updateMany({
+        where: { id: activation.id, status: "WAITING_CODE" },
+        data: {
+          status: "RECEIVED",
+          smsCode: ordre.code,
+          smsText: ordre.text ?? null,
+        },
+      });
+      if (claim.count > 0) {
+        notifyCodeReceived(activation.userId, ordre.code, activation.id);
+        payReferralCommission(
+          activation.userId,
+          activation.id,
+          activation.priceXof,
+        ).catch(() => {});
+      }
+      return prisma.activation.findUnique({ where: { id: activation.id } });
+    }
+
+    /* AccKit a déjà clos la location de son côté (expirée, ou annulée depuis
+       leur panneau). Le remboursement est acquis chez eux, on répercute. */
+    if (ordre && /REFUND|CANCEL|EXPIR/i.test(ordre.status)) {
+      await refundActivation(activation, "REFUNDED");
+      return prisma.activation.findUnique({ where: { id: activation.id } });
+    }
+
+    /* `null` = location inconnue d'AccKit (réponse status:false). Ça ne doit
+       pas bloquer le solde du client : une fois le délai passé, on rembourse
+       comme pour une expiration. */
+    if (activation.expiresAt && activation.expiresAt < new Date()) {
+      try {
+        await acckitOtp.cancel(activation.providerActivationId);
+      } catch {
+        /* Déjà close ou injoignable : on rembourse le client quand même. */
+      }
+      await refundActivation(activation, "EXPIRED");
+      return prisma.activation.findUnique({ where: { id: activation.id } });
+    }
     return activation;
   }
 
@@ -836,6 +1034,18 @@ export async function cancelActivation(
     };
   }
 
+  if (vientDAcckit(activation)) {
+    try {
+      await acckitOtp.cancel(activation.providerActivationId);
+    } catch {
+      /* AccKit rembourse l'annulation au franc près (vérifié). Si l'appel
+         échoue, la location expirera toute seule de leur côté : on ne retient
+         pas le solde du client pour autant. */
+    }
+    await refundActivation(activation, "CANCELLED");
+    return { ok: true };
+  }
+
   if (usingOnlineSim) {
     try {
       await onlinesim.cancel(activation.providerActivationId);
@@ -896,6 +1106,15 @@ export async function requestNewCode(
   }
 
   try {
+    if (vientDAcckit(activation)) {
+      // Pas de renvoi côté AccKit non plus : son API OTP se limite à
+      // buy / check / cancel. Le numéro reste valable jusqu'à expiration.
+      return {
+        ok: false,
+        message:
+          "Renvoyez le code depuis le service (ex. WhatsApp) — le numéro reste actif.",
+      };
+    }
     if (usingSms1001) {
       // 1001SMS n'a pas d'endpoint de renvoi : le client redemande le code
       // depuis le service cible (WhatsApp…), le numéro reste le même.

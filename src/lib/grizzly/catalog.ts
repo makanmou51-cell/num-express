@@ -18,6 +18,11 @@ import {
   getSms1001Catalog,
   getSms1001Offer,
 } from "@/lib/sms1001/catalog";
+import {
+  usingAcckitOtp,
+  getAcckitOtpCatalog,
+  getAcckitOtpOffer,
+} from "@/lib/acckit/otp-catalog";
 
 /** Codes de services populaires -> libellé affiché. */
 export const SERVICE_LABELS: Record<string, string> = {
@@ -172,6 +177,18 @@ function chooseTier(
 }
 
 export interface CatalogOffer {
+  /**
+   * Fournisseur qui a produit CETTE offre.
+   *
+   * Indispensable depuis le secours automatique : quand le fournisseur
+   * principal est injoignable, la liste vient d'ailleurs, et l'achat doit
+   * partir au MÊME endroit. Sans ce champ, on achèterait chez le fournisseur
+   * « actif » un numéro choisi dans le catalogue d'un autre — c'est-à-dire
+   * rien du tout. La valeur est aussi écrite sur la vente
+   * (`Activation.provider`), ce qui permet de lire le code au bon endroit
+   * même une fois le principal revenu.
+   */
+  provider?: string;
   countryCode: string;
   countryName: string;
   iso: string | null; // code ISO alpha-2 pour le drapeau (peut être null)
@@ -423,12 +440,72 @@ async function heroSmsOffer(
   };
 }
 
+/** Estampille chaque offre du fournisseur qui l'a produite. */
+function marquer(offres: CatalogOffer[], provider: string): CatalogOffer[] {
+  return offres.map((o) => ({ ...o, provider }));
+}
+
+/**
+ * Le secours AccKit est-il armé ?
+ *
+ * Trois conditions, et elles comptent toutes : le secours doit être demandé,
+ * la clé AccKit doit exister (sinon chaque tentative se solderait par une
+ * erreur de plus), et AccKit ne doit pas déjà être le fournisseur PRINCIPAL —
+ * se replier sur soi-même ne réparerait rien et doublerait les appels.
+ */
+const secoursAcckit =
+  env.smsFallbackProvider === "acckit" &&
+  Boolean(env.acckit.apiKey) &&
+  !usingAcckitOtp;
+
+/**
+ * Catalogue du fournisseur principal, avec repli sur AccKit s'il est
+ * INJOIGNABLE.
+ *
+ * Un catalogue VIDE compte comme une panne, au même titre qu'une exception :
+ * HeroSMS dessert plus de 180 pays, Grizzly davantage — zéro pays n'est pas
+ * une réponse plausible, c'est un fournisseur qui ne répond plus. Sans cette
+ * règle, le 29 décembre aurait donné exactement ce qu'il a donné : une page
+ * « Acheter » vide, sans la moindre erreur visible.
+ */
+async function avecSecours(
+  serviceCode: string,
+  principal: string,
+  construire: () => Promise<CatalogOffer[]>,
+): Promise<CatalogOffer[]> {
+  if (!secoursAcckit) return marquer(await construire(), principal);
+  let offres: CatalogOffer[] = [];
+  try {
+    offres = await construire();
+  } catch (e) {
+    console.error(
+      `[sms] ${principal} injoignable pour le catalogue ${serviceCode}, secours AccKit :`,
+      e instanceof Error ? e.message : e,
+    );
+  }
+  if (offres.length) return marquer(offres, principal);
+  console.error(
+    `[sms] ${principal} ne rend aucun pays pour ${serviceCode} — bascule sur AccKit.`,
+  );
+  return marquer(await getAcckitOtpCatalog(serviceCode), "acckit");
+}
+
 export async function getCatalogForService(
   serviceCode: string,
 ): Promise<CatalogOffer[]> {
-  if (usingSms1001) return getSms1001Catalog(serviceCode);
-  if (usingHeroSms) return heroSmsCatalog(serviceCode);
-  if (usingOnlineSim) return onlineSimCatalog(serviceCode);
+  if (usingAcckitOtp) return marquer(await getAcckitOtpCatalog(serviceCode), "acckit");
+  if (usingSms1001)
+    return avecSecours(serviceCode, "sms1001", () => getSms1001Catalog(serviceCode));
+  if (usingHeroSms)
+    return avecSecours(serviceCode, "herosms", () => heroSmsCatalog(serviceCode));
+  if (usingOnlineSim)
+    return avecSecours(serviceCode, "onlinesim", () => onlineSimCatalog(serviceCode));
+  return avecSecours(serviceCode, "grizzly", () =>
+    grizzlyCatalog(serviceCode),
+  );
+}
+
+async function grizzlyCatalog(serviceCode: string): Promise<CatalogOffer[]> {
   const [prices, countries, settings] = await Promise.all([
     grizzly.getPricesV3({ service: serviceCode }),
     getCountriesCached(),
@@ -471,6 +548,47 @@ export async function getCatalogForService(
   return offers;
 }
 
+function estampiller(
+  offre: CatalogOffer | null,
+  provider: string,
+): CatalogOffer | null {
+  return offre ? { ...offre, provider } : null;
+}
+
+/**
+ * Offre du fournisseur principal, avec repli sur AccKit.
+ *
+ * Ici une offre ABSENTE (null) déclenche aussi le repli, alors que pour le
+ * catalogue seul le vide total comptait. La raison tient au parcours du
+ * client : si la liste lui est venue du secours, le pays qu'il a choisi est un
+ * slug AccKit (« canada »), que le principal ne connaît pas — il répondrait
+ * « pas d'offre » et l'achat serait impossible alors que le numéro est bien en
+ * vente. Le pire cas est un appel inutile : on demande au secours un code pays
+ * qu'il ne connaît pas, il répond null, et le client voit « offre
+ * indisponible », exactement comme avant.
+ */
+async function offreAvecSecours(
+  serviceCode: string,
+  countryCode: string,
+  principal: string,
+  construire: () => Promise<CatalogOffer | null>,
+): Promise<CatalogOffer | null> {
+  if (!secoursAcckit) return estampiller(await construire(), principal);
+  try {
+    const o = await construire();
+    if (o) return estampiller(o, principal);
+  } catch (e) {
+    console.error(
+      `[sms] ${principal} injoignable sur ${serviceCode}/${countryCode}, secours AccKit :`,
+      e instanceof Error ? e.message : e,
+    );
+  }
+  return estampiller(
+    await getAcckitOtpOffer(serviceCode, countryCode),
+    "acckit",
+  );
+}
+
 /**
  * Récupère l'offre exacte pour un couple (service, pays) — utilisé au moment
  * de l'achat pour reconfirmer prix et disponibilité côté serveur.
@@ -479,8 +597,19 @@ export async function getOffer(
   serviceCode: string,
   countryCode: string,
 ): Promise<CatalogOffer | null> {
-  if (usingSms1001) return getSms1001Offer(serviceCode, countryCode);
-  if (usingHeroSms) return heroSmsOffer(serviceCode, countryCode);
+  if (usingAcckitOtp) {
+    return estampiller(await getAcckitOtpOffer(serviceCode, countryCode), "acckit");
+  }
+  if (usingSms1001) {
+    return offreAvecSecours(serviceCode, countryCode, "sms1001", () =>
+      getSms1001Offer(serviceCode, countryCode),
+    );
+  }
+  if (usingHeroSms) {
+    return offreAvecSecours(serviceCode, countryCode, "herosms", () =>
+      heroSmsOffer(serviceCode, countryCode),
+    );
+  }
   if (usingOnlineSim) {
     const slug = ONLINESIM_SERVICE_SLUG[serviceCode] ?? serviceCode;
     const [o, settings] = await Promise.all([
@@ -489,6 +618,7 @@ export async function getOffer(
     ]);
     if (!o || o.cost <= 0) return null;
     return {
+      provider: "onlinesim",
       countryCode,
       countryName: COUNTRY_FR[o.countryEng] ?? o.countryEng,
       iso: isoFromName(o.countryEng),
@@ -519,6 +649,7 @@ export async function getOffer(
   if (!chosen) return null;
 
   return {
+    provider: "grizzly",
     countryCode,
     countryName: countryLabel(countries[countryCode], countryCode),
     iso: isoFromName(countries[countryCode]?.eng),

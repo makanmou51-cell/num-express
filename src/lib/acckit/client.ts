@@ -52,7 +52,7 @@ function checkBusinessError(json: unknown): void {
   }
 }
 
-async function post<T>(
+export async function accPost<T>(
   path: string,
   fields: Record<string, string | number>,
   timeoutMs = 30_000,
@@ -95,7 +95,7 @@ async function post<T>(
   return json as T;
 }
 
-async function get<T>(path: string, timeoutMs = 30_000): Promise<T> {
+export async function accGet<T>(path: string, timeoutMs = 30_000): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res: Response;
@@ -165,13 +165,13 @@ export interface AccOrderSummary {
 export const acckit = {
   /** Catalogue complet : catégories visibles avec leurs produits en vente. */
   async categories(): Promise<AccCategory[]> {
-    const j = await get<{ data?: AccCategory[] }>("/categories");
+    const j = await accGet<{ data?: AccCategory[] }>("/categories");
     return j.data ?? [];
   },
 
   /** Solde du compte AccKit (VND). */
   async balance(): Promise<number> {
-    const j = await post<{ balance?: number }>("/balance", {});
+    const j = await accPost<{ balance?: number }>("/balance", {});
     return Number(j.balance) || 0;
   },
 
@@ -187,7 +187,7 @@ export const acckit = {
     idProduct: number,
     quantity: number,
   ): Promise<{ orderId: number; pending: boolean; accounts: string[] }> {
-    const j = await post<{
+    const j = await accPost<{
       order_id?: number;
       pending?: boolean;
       data?: { full_info?: string }[];
@@ -206,7 +206,7 @@ export const acckit = {
 
   /** Une commande avec ses comptes livrés (et le prix réellement facturé). */
   async order(orderId: number): Promise<AccOrder> {
-    const j = await post<AccOrder & { status?: boolean }>("/order", {
+    const j = await accPost<AccOrder & { status?: boolean }>("/order", {
       order_id: orderId,
     });
     return j;
@@ -214,7 +214,7 @@ export const acckit = {
 
   /** Historique des commandes, 10 par page, plus récentes d'abord. */
   async orders(page = 1): Promise<AccOrderSummary[]> {
-    const j = await post<{ data?: AccOrderSummary[] }>("/orders", { page });
+    const j = await accPost<{ data?: AccOrderSummary[] }>("/orders", { page });
     return j.data ?? [];
   },
 

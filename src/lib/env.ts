@@ -70,6 +70,20 @@ export const env = {
   // Bascule à chaud (variable d'env) pour comparer sans réécrire de code.
   smsProvider: str("SMS_PROVIDER", "grizzly").toLowerCase(),
 
+  // Fournisseur de SECOURS, pris automatiquement quand le principal est
+  // INJOIGNABLE (panne réseau, domaine mort, 5xx) — pas quand il répond
+  // « plus de stock », qui est une réponse et pas une panne.
+  //
+  // Pourquoi il existe : du 29 décembre 21 h 15 au 1er janvier, hero-sms.com
+  // est passé en NXDOMAIN — le domaine a cessé d'exister, confirmé par le
+  // résolveur local ET par 8.8.8.8. Résultat : deux jours sans une seule
+  // vente de numéro, et deux clients repartis sans code le 31. Un fournisseur
+  // unique est un point de panne unique.
+  //
+  // « acckit » par défaut, mais sans effet tant qu'ACCKIT_API_KEY est absente.
+  // Mettre « none » pour désactiver le secours.
+  smsFallbackProvider: str("SMS_FALLBACK_PROVIDER", "acckit").toLowerCase(),
+
   // ── 1001SMS (API REST revendeur) ──
   // Seul fournisseur branché à ce jour qui POUSSE le code par webhook signé
   // au lieu d'obliger à l'interroger en boucle. Facture en USD, comme Grizzly
