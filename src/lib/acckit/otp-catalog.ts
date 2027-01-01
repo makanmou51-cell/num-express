@@ -109,57 +109,85 @@ const NOMS_FR: Record<string, string> = {
    stock :
 
        vip2    178 lignes   taux JAMAIS mesuré (rate: null)
-       normal   36 lignes   taux mesuré — et presque tous mauvais :
+       normal   36 lignes   taux mesuré — et le plus souvent mauvais :
                               31 lignes à 0,00 %
-                               3 lignes sous 10 %   (1,2 / 4,17 / 4,55)
-                               1 ligne  à  12,5 %
-                               1 ligne  à  55,88 %  (USA virtual63)
+                               3 lignes sous 10 %
+                               1 ligne  à 12,5 %
+                               1 ligne  à 55,88 %
 
-   Autrement dit, la règle de 1001SMS — « une ligne mesurée bonne l'emporte
-   sur une ligne jamais mesurée » — viderait le catalogue : il ne resterait
-   QU'UN pays sur 193. Elle ne s'applique pas ici.
+   `vip2` est le pool principal, et il est presque toujours le MOINS CHER :
+   Royaume-Uni 13 923 VND contre 34 165 pour virtual34, Canada 12 156 contre
+   18 453 pour virtual66. Les `virtual*` sont des fonds de stock, et ils sont
+   VOLATILS : le 2027-01-01 au matin canada/whatsapp offrait quatre lignes, à
+   midi une seule (vip2), et en fin d'après-midi cinq à nouveau. Leur taux
+   bouge aussi — virtual66 relevé à 73,33 % puis 47,96 % dans la même journée.
 
-   Ce que montre la photo, c'est l'inverse. `vip2` est le pool principal
-   d'AccKit, et il est aussi le MOINS CHER : Royaume-Uni 13 923 VND contre
-   34 165 pour virtual34, Canada 12 156 contre 18 453 pour virtual66. Les
-   `virtual*` sont des fonds de stock, mesurés mauvais, et VOLATILS : le
-   2027-01-01 au matin, canada/whatsapp offrait quatre lignes (vip2 +
-   virtual66 à 73 %, virtual12, virtual8) ; le même après-midi, plus qu'une,
-   vip2 — les trois autres épuisées et disparues du listing. Construire le
-   choix sur elles donnerait un catalogue qui change d'heure en heure.
+   La règle a donc DEUX étages, et l'ordre compte.
 
-   D'où la règle retenue :
-     1. on écarte les lignes sans stock ;
-     2. on écarte les lignes dont le taux MESURÉ est sous le plancher — ce qui
-        élimine les 31 lignes à 0 % et les quatre mauvaises, sans toucher aux
-        `vip2`, qui n'ont pas de taux du tout ;
-     3. parmi ce qui reste, on prend la MOINS CHÈRE ;
-     4. à prix égal, le meilleur taux mesuré départage.
+   D'abord le taux, quand il est mesuré et bon. Relevé canadien de fin de
+   journée :
+
+       vip2        12 156 VND   289 F   taux inconnu
+       virtual66   18 453 VND   439 F   47,96 %
+       virtual12   18 636 VND   444 F   26,32 %
+       virtual8    19 206 VND   457 F   65,85 %
+       virtual34   52 253 VND  1244 F    8,00 %
+
+   Prendre vip2 ferait économiser 168 F sur un numéro vendu 4 350 F. Ça n'a
+   aucun sens : la marge de num express est FIXE, un numéro cher ne rapporte
+   pas moins, et le vrai coût d'un échec n'est pas le prix du numéro mais un
+   client qui n'a pas eu son code et qu'il faut rembourser. C'est exactement
+   la facture de septembre — 678 ventes HeroSMS à 8 % de réussite. Entre 8 %
+   et 65,85 %, la seule question raisonnable est le taux.
+
+   Ensuite le prix, quand aucun taux ne renseigne. C'est le cas dans la
+   quasi-totalité des pays : seules cinq lignes sur 214 affichaient un taux
+   non nul. Là, on prend la moins chère — vip2 en pratique —, après avoir
+   écarté ce qui est mesuré MAUVAIS. Un taux à 0 n'est pas une absence de
+   mesure : AccKit rend `null` dans ce cas, et 0 veut dire zéro.
 
    Ce que la règle accepte sciemment : acheter un `vip2` dont personne ne
-   connaît le taux. C'est tenable pour trois raisons. AccKit REMBOURSE
-   intégralement une annulation (vérifié au franc près : 123 915 VND avant
-   achat, 123 031 après, 123 915 après annulation). num express rembourse
-   déjà tout seul le client quand aucun code n'arrive. Et l'écart de prix
-   rend l'échec bon marché : le Canada revient à 289 F pour un numéro vendu
-   4 350 F, soit une quinzaine d'essais avant d'entamer la marge.
+   connaît le taux, faute de mieux. C'est tenable parce qu'AccKit REMBOURSE
+   intégralement une annulation — vérifié au franc près sur deux achats réels,
+   123 915 VND avant, 111 759 après, 123 915 après annulation — et parce que
+   num express rembourse déjà tout seul le client quand aucun code n'arrive.
 
    Le serveur retenu est enregistré sur chaque vente (colonne `operator`).
-   C'est ce qui permettra de mesurer `vip2` sur NOS ventes — la mesure qu'il
-   a manqué de faire en septembre, et qui a coûté 678 ventes à 8 %. */
+   C'est ce qui permettra de mesurer `vip2` sur NOS ventes — la mesure qui a
+   manqué en septembre, et qui a coûté 678 ventes à 8 %. */
 
+/** En dessous, une ligne MESURÉE est écartée : mieux vaut un taux inconnu
+ *  qu'un taux connu pour mauvais. */
 const PLANCHER_MESURE = 25;
+/** Au-dessus, un taux mesuré l'emporte sur un prix plus bas. */
+const SEUIL_CONFIANCE = 45;
 
 export function choisirServeur(lignes: OtpServer[]): OtpServer | null {
   const dispo = lignes.filter((l) => l.qty > 0 && l.price > 0 && l.server);
   if (!dispo.length) return null;
-  // Un taux à 0 n'est pas « pas de mesure » : AccKit rend null dans ce cas.
-  const retenues = dispo.filter(
-    (l) => l.rate === null || l.rate === undefined || l.rate >= PLANCHER_MESURE,
+
+  /* Étage 1 — une fiabilité prouvée. On prend le MEILLEUR taux, pas le moins
+     cher parmi les bons : l'écart de prix entre deux lignes d'un même pays se
+     compte en dizaines de francs, l'écart de réussite en dizaines de points. */
+  const sures = dispo.filter(
+    (l) => typeof l.rate === "number" && l.rate >= SEUIL_CONFIANCE,
   );
-  const pool = retenues.length ? retenues : [];
-  if (!pool.length) return null;
-  return pool.reduce((a, b) => {
+  if (sures.length) {
+    return sures.reduce((a, b) => {
+      const ra = a.rate ?? 0;
+      const rb = b.rate ?? 0;
+      if (rb !== ra) return rb > ra ? b : a;
+      return b.price < a.price ? b : a;
+    });
+  }
+
+  /* Étage 2 — rien de prouvé. On écarte le mesuré-mauvais et on prend le
+     moins cher de ce qui reste (les lignes sans mesure, vip2 en tête). */
+  const restantes = dispo.filter(
+    (l) => typeof l.rate !== "number" || l.rate >= PLANCHER_MESURE,
+  );
+  if (!restantes.length) return null;
+  return restantes.reduce((a, b) => {
     if (b.price !== a.price) return b.price < a.price ? b : a;
     return (b.rate ?? 0) > (a.rate ?? 0) ? b : a;
   });
