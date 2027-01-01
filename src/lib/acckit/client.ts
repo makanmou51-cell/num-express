@@ -15,10 +15,31 @@ import { env } from "@/lib/env";
 
 export class AccKitError extends Error {
   code: string;
-  constructor(code: string, message: string) {
+  /**
+   * Drapeaux structurés que /otp/buy joint à TOUS ses échecs (sauf la clé
+   * invalide). La documentation est explicite : « Branch on fields, never on
+   * msg ». On les remonte donc sur l'erreur, pour que l'appelant décide sur
+   * des champs plutôt que sur un texte susceptible de changer.
+   */
+  /** La ligne ne peut pas livrer maintenant : en reprendre une AUTRE. */
+  soldOut?: boolean;
+  /** Solde insuffisant. Avec `thieu` à 0, erreur passagère au débit. */
+  needDeposit?: boolean;
+  /** VND manquants = prix de la commande moins le solde actuel. */
+  thieu?: number;
+  constructor(
+    code: string,
+    message: string,
+    drapeaux?: { soldOut?: boolean; needDeposit?: boolean; thieu?: number },
+  ) {
     super(message);
     this.name = "AccKitError";
     this.code = code;
+    if (drapeaux) {
+      this.soldOut = drapeaux.soldOut;
+      this.needDeposit = drapeaux.needDeposit;
+      this.thieu = drapeaux.thieu;
+    }
   }
 }
 
@@ -31,6 +52,50 @@ function apiKey(): string {
     );
   }
   return key;
+}
+
+/**
+ * Codes HTTP à traiter AVANT de lire le corps.
+ *
+ * Deux d'entre eux étaient de vrais pièges, decouverts dans la documentation
+ * officielle (version 2026-09-30) :
+ *
+ * - **429.** AccKit plafonne à 240 requêtes par minute et par clé, TOUS
+ *   appels confondus. Le corps est alors {"message": "Too Many Attempts."} —
+ *   donc un JSON valide, sans `status: false`. Sans ce garde-fou, il
+ *   traversait `parseJson` et `checkBusinessError` sans broncher, et
+ *   l'appelant recevait un objet dont `data` est `undefined` : une liste
+ *   VIDE au lieu d'une erreur. C'est exactement le catalogue amputé en
+ *   silence que ce projet s'est déjà pris avec 1001SMS. Un 429 est par
+ *   ailleurs rejeté AVANT que quoi que ce soit ne se passe : il est donc le
+ *   seul échec que l'on puisse rejouer sans risque, /buy compris.
+ *
+ * - **404.** Quand la boutique coupe le module OTP, tout répond 404 sauf
+ *   /balance. Ce n'est pas une erreur de chemin, c'est un fournisseur
+ *   indisponible — il faut basculer, pas afficher une page blanche.
+ */
+function verifierStatut(http: number, retryAfter: string | null): void {
+  if (http === 429) {
+    const s = Number(retryAfter);
+    throw new AccKitError(
+      "RATE_LIMIT",
+      `AccKit limite le débit (240 req/min). Réessayer dans ${Number.isFinite(s) && s > 0 ? s : 10} s.`,
+    );
+  }
+  // 5xx = état inconnu côté fournisseur (comme un timeout) : jamais de retry.
+  if (http >= 500) throw new AccKitError("HTTP_5XX", `AccKit HTTP ${http}`);
+  if (http === 404) {
+    throw new AccKitError(
+      "UNAVAILABLE",
+      "Service AccKit indisponible (404) — module coupé côté boutique.",
+    );
+  }
+  if (http === 405) {
+    throw new AccKitError("INVALID", "Mauvaise méthode HTTP sur AccKit (405).");
+  }
+  if (http === 422) {
+    throw new AccKitError("INVALID", "Paramètres refusés par AccKit (422).");
+  }
 }
 
 async function parseJson(text: string): Promise<unknown> {
@@ -46,9 +111,19 @@ async function parseJson(text: string): Promise<unknown> {
 
 /** Les échecs métier arrivent en HTTP 200 avec status:false — on les détecte. */
 function checkBusinessError(json: unknown): void {
-  const j = json as { status?: boolean; msg?: string };
+  const j = json as {
+    status?: boolean;
+    msg?: string;
+    sold_out?: boolean;
+    need_deposit?: boolean;
+    thieu?: number;
+  };
   if (j && j.status === false) {
-    throw new AccKitError("API", j.msg || "AccKit a refusé la requête.");
+    throw new AccKitError("API", j.msg || "AccKit a refusé la requête.", {
+      soldOut: j.sold_out === true,
+      needDeposit: j.need_deposit === true,
+      thieu: Number.isFinite(j.thieu) ? Number(j.thieu) : undefined,
+    });
   }
 }
 
@@ -85,12 +160,8 @@ export async function accPost<T>(
     clearTimeout(timer);
   }
 
+  verifierStatut(res.status, res.headers.get("retry-after"));
   const json = await parseJson((await res.text()).trim());
-  // 5xx = état inconnu côté fournisseur (comme un timeout) : jamais de retry.
-  if (res.status >= 500) throw new AccKitError("HTTP_5XX", `AccKit HTTP ${res.status}`);
-  if (res.status === 422) {
-    throw new AccKitError("INVALID", "Paramètres refusés par AccKit (422).");
-  }
   checkBusinessError(json);
   return json as T;
 }
@@ -115,6 +186,7 @@ export async function accGet<T>(path: string, timeoutMs = 30_000): Promise<T> {
   } finally {
     clearTimeout(timer);
   }
+  verifierStatut(res.status, res.headers.get("retry-after"));
   const json = await parseJson((await res.text()).trim());
   checkBusinessError(json);
   return json as T;

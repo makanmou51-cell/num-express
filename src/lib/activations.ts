@@ -464,14 +464,62 @@ export async function purchaseNumber(
           "Le fournisseur a mis trop de temps à répondre. Vous n'avez pas été débité — réessayez dans quelques minutes.",
         );
       }
-      /* Messages métier d'AccKit, relevés en direct le 2027-01-01. Le stock
-         d'un serveur s'épuise entre l'affichage et l'achat : c'est une offre
-         indisponible, pas une panne — on invite à changer de pays plutôt que
-         d'afficher « le fournisseur a un problème ». */
-      if (/out of stock|pick another|not available|no number/i.test(e.message)) {
+      if (e.code === "RATE_LIMIT") {
+        /* 240 requêtes par minute dépassées. La doc est formelle : un 429 est
+           rejeté AVANT que quoi que ce soit ne se passe, donc rien n'a été
+           acheté ni débité, et le même achat peut être retenté. C'est le seul
+           échec d'AccKit qui soit sûr à rejouer. */
+        throw new PurchaseError(
+          "PROVIDER",
+          "Le fournisseur est momentanément saturé. Réessayez dans quelques secondes — vous n'avez pas été débité.",
+        );
+      }
+      if (e.code === "UNAVAILABLE") {
+        /* HTTP 404 : la boutique a coupé son module de numéros. */
+        console.error("[acckit] module OTP coupé côté AccKit (404).");
+        throw new PurchaseError(
+          "PROVIDER",
+          "Service momentanément indisponible. Réessayez plus tard.",
+        );
+      }
+      if (e.code === "NO_PHONE") {
+        throw new PurchaseError(
+          "UNAVAILABLE",
+          "Le fournisseur n'a pas pu délivrer ce numéro. Réessayez — vous n'avez pas été débité.",
+        );
+      }
+      /* Échecs métier de /buy. La documentation prévient : « Branch on fields,
+         never on msg » — les textes sont figés aujourd'hui mais rien ne les
+         garantit. Les drapeaux `sold_out`, `need_deposit` et `thieu`
+         accompagnent TOUS les échecs de /buy, sauf la clé invalide. On s'en
+         sert, et les expressions sur le texte ne restent qu'en dernier
+         recours, pour le jour où ces drapeaux manqueraient. */
+      if (e.soldOut || /out of stock|pick another|not available|no number/i.test(e.message)) {
+        /* La ligne ne peut plus livrer : elle s'est épuisée entre l'affichage
+           et l'achat, ou son fournisseur est momentanément masqué. Rien n'a
+           été débité, ou AccKit a déjà remboursé. C'est une offre
+           indisponible, pas une panne — on invite à changer de pays plutôt
+           que d'afficher « le fournisseur a un problème ». */
         throw new PurchaseError(
           "UNAVAILABLE",
           "Ce pays vient d'être épuisé. Choisissez-en un autre — vous n'avez pas été débité.",
+        );
+      }
+      if (e.needDeposit && (e.thieu ?? 0) > 0) {
+        console.error(
+          `[acckit] SOLDE FOURNISSEUR ÉPUISÉ — recharger acckit.com (portefeuille COMMUN au Boost). Manque ${e.thieu} VND.`,
+        );
+        throw new PurchaseError(
+          "PROVIDER",
+          "Service momentanément indisponible. Réessayez plus tard.",
+        );
+      }
+      if (e.needDeposit) {
+        /* `thieu` à zéro avec need_deposit : d'après la doc, ce n'est pas un
+           manque d'argent mais une erreur passagère au moment du débit. */
+        throw new PurchaseError(
+          "PROVIDER",
+          "Le fournisseur n'a pas pu finaliser l'achat. Réessayez — vous n'avez pas été débité.",
         );
       }
       if (/balance|insufficient|not enough/i.test(e.message)) {
@@ -797,9 +845,15 @@ export async function refreshActivation(
       return prisma.activation.findUnique({ where: { id: activation.id } });
     }
 
-    /* AccKit a déjà clos la location de son côté (expirée, ou annulée depuis
-       leur panneau). Le remboursement est acquis chez eux, on répercute. */
-    if (ordre && /REFUND|CANCEL|EXPIR/i.test(ordre.status)) {
+    /* AccKit a déjà clos la location de son côté et remboursé : on répercute.
+       Les statuts sont documentés et au nombre de quatre — PENDING (interne,
+       jamais renvoyé), WAITING, RECEIVED et REFUNDED. On teste donc REFUNDED
+       exactement, au lieu de l'expression approximative qui servait avant que
+       la documentation soit disponible. Leur remboursement est automatique :
+       il tombe de lui-même une trentaine de secondes après l'échéance, par une
+       tâche de fond qui passe chaque minute — notre propre sondage n'est qu'un
+       filet. */
+    if (ordre && ordre.status === "REFUNDED") {
       await refundActivation(activation, "REFUNDED");
       return prisma.activation.findUnique({ where: { id: activation.id } });
     }
@@ -1035,13 +1089,43 @@ export async function cancelActivation(
   }
 
   if (vientDAcckit(activation)) {
+    /* « Always read order.status in the reply » — la documentation insiste, et
+       pour une bonne raison : un code peut arriver à la seconde même où l'on
+       annule. AccKit renvoie alors RECEIVED avec le code, et NE REMBOURSE PAS.
+       Rembourser le client malgré tout, comme le faisait la version
+       précédente, lui offrirait le code ET son argent, aux frais de
+       num express. On livre donc le code au lieu d'annuler. */
+    let reponse;
     try {
-      await acckitOtp.cancel(activation.providerActivationId);
+      reponse = await acckitOtp.cancel(activation.providerActivationId);
     } catch {
-      /* AccKit rembourse l'annulation au franc près (vérifié). Si l'appel
-         échoue, la location expirera toute seule de leur côté : on ne retient
-         pas le solde du client pour autant. */
+      /* Injoignable : la location expirera et sera remboursée toute seule de
+         leur côté. On ne retient pas le solde du client pour autant. */
     }
+
+    if (reponse?.status === "RECEIVED" && reponse.code) {
+      const claim = await prisma.activation.updateMany({
+        where: { id: activation.id, status: "WAITING_CODE" },
+        data: {
+          status: "RECEIVED",
+          smsCode: reponse.code,
+          smsText: reponse.text ?? null,
+        },
+      });
+      if (claim.count > 0) {
+        notifyCodeReceived(activation.userId, reponse.code, activation.id);
+        payReferralCommission(
+          activation.userId,
+          activation.id,
+          activation.priceXof,
+        ).catch(() => {});
+      }
+      return {
+        ok: false,
+        message: "Votre code vient d'arriver — l'annulation n'est plus possible.",
+      };
+    }
+
     await refundActivation(activation, "CANCELLED");
     return { ok: true };
   }

@@ -64,18 +64,78 @@ export interface OtpService {
   vip: boolean;
 }
 
-/** Une ligne achetable. `rate` est le taux de réussite MESURÉ par AccKit. */
+/**
+ * Une ligne achetable. Les lignes arrivent DÉJÀ CLASSÉES, meilleure d'abord
+ * (voir `choisirServeur` dans otp-catalog.ts) — la doc est formelle :
+ * « /servers is authoritative ».
+ */
 export interface OtpServer {
   operator: string;
   server: string;
   server_name: string;
-  price: number; // VND
-  qty: number; // stock annoncé
-  /** Taux de réussite en % — null quand AccKit n'a rien mesuré (cas des VIP). */
+  price: number; // VND — votre prix, remise déduite, quand la clé est envoyée
+  /**
+   * Stock annoncé, une ESTIMATION. Toujours `1` sur vip3 et vip4, dont les
+   * fournisseurs ne publient pas de stock : la doc dit explicitement de ne
+   * PAS filtrer ces lignes sur `qty`.
+   */
+  qty: number;
+  /**
+   * Taux publié par le fournisseur en amont — **à ne pas utiliser**.
+   *
+   * Piège coûteux : `0` signifie « NON PUBLIÉ », pas « aucun code ne passe ».
+   * Filtrer dessus écarte des serveurs parfaitement bons — c'est le travers du
+   * `deliverability` de 1001SMS, une valeur par défaut prise pour une mesure.
+   * Ses valeurs oscillent en plus du simple au double dans l'heure : relevé le
+   * 2027-01-01 sur canada/whatsapp, virtual8 est passé de 65,85 % à 36,17 % et
+   * virtual66 de 47,96 % à 68,97 % en soixante minutes. Toujours `null` sur les
+   * paliers VIP. La doc tranche : « Prefer ve_rate ».
+   */
   rate: number | null;
-  tier: string; // "vip2" | "normal" | …
-  hold: number; // minutes
+  /**
+   * LA mesure qui compte : la part des commandes d'AccKit elles-mêmes, sur ce
+   * couple pays + service et sur sept jours glissants, qui ont reçu un code.
+   * Calculée sur ce serveur précis dès six commandes terminées, sinon sur tous
+   * les serveurs du même palier. Mise à 0 dès que les trois premières
+   * échouent. `null` = pas encore assez de données — le cas de 24 lignes sur
+   * 28 relevées le 2027-01-01.
+   */
+  ve_rate: number | null;
+  /** Nombre de commandes terminées derrière `ve_rate`. Quand `ve_rate` est
+   *  null, c'est le total du couple tous serveurs confondus — du contexte, pas
+   *  le compte de cette ligne. */
+  ve_mau: number | null;
+  /** Serveur NOUVEAU, épinglé en tête tant qu'il n'a pas de statistiques.
+   *  Donc non éprouvé : la doc conseille de lui préférer une ligne classée. */
+  ghim: boolean;
+  tier: string; // "normal" | "vip1" | "vip2" | "vip3" | "vip4"
+  hold: number; // minutes — celui de la commande fait foi
 }
+
+/* ── Les délais, et un conflit qu'on ne peut pas résoudre ────────────────
+   La doc demande 120 s sur /buy (« can take up to about 90 s » : certains
+   paliers enchaînent plusieurs appels en amont avant de connaître le numéro)
+   et 60 s sur /check, /cancel et les lectures.
+
+   Impossible ici : les fonctions Vercel de ce projet sont plafonnées à 60 s
+   (maxDuration). Un délai client de 120 s serait donc une fiction — la
+   fonction mourrait avant, et sans laisser de trace exploitable. On se place
+   juste SOUS le plafond, pour que ce soit notre code qui constate l'échec et
+   le journalise, plutôt que l'hebergeur qui coupe.
+
+   Le risque que ça laisse, et pourquoi il est tenable : si AccKit depasse
+   55 s sur /buy, la location a pu etre creee et facturee, et aucune route ne
+   liste les commandes pour la retrouver. Mais l'argent revient tout seul —
+   AccKit rembourse integralement toute location sans code 30 s apres son
+   echeance, soit un quart d'heure au pire. Et le CLIENT n'est jamais debite :
+   num express ne preleve qu'apres un achat confirme. La perte est donc
+   temporaire, pour num express seul, et se recupere sans intervention.
+
+   La vraie parade reste celle de la doc : NE JAMAIS rejouer un /buy apres un
+   delai depasse. */
+const TIMEOUT_BUY_MS = 55_000;
+const TIMEOUT_SUIVI_MS = 55_000;
+const TIMEOUT_LECTURE_MS = 45_000;
 
 export const acckitOtp = {
   /** Solde VND — le MÊME portefeuille que le Boost et les comptes. */
@@ -95,6 +155,7 @@ export const acckitOtp = {
   async services(country: string): Promise<OtpService[]> {
     const j = await accGet<{ data?: OtpService[]; services?: OtpService[] }>(
       `/otp/services?country=${encodeURIComponent(country)}`,
+      TIMEOUT_LECTURE_MS,
     );
     return j.data ?? j.services ?? [];
   },
@@ -110,6 +171,7 @@ export const acckitOtp = {
   async servers(country: string, service: string): Promise<OtpServer[]> {
     const j = await accGet<{ data?: OtpServer[]; servers?: OtpServer[] }>(
       `/otp/servers?country=${encodeURIComponent(country)}&service=${encodeURIComponent(service)}`,
+      TIMEOUT_LECTURE_MS,
     );
     return j.data ?? j.servers ?? [];
   },
@@ -132,10 +194,20 @@ export const acckitOtp = {
     const j = await accPost<{ order?: OtpOrder }>(
       "/otp/buy",
       { country, service, server },
-      50_000,
+      TIMEOUT_BUY_MS,
     );
     if (!j.order?.id) {
       throw new AccKitError("NO_ORDER", "AccKit n'a pas créé la location.");
+    }
+    /* Numéro illisible — rare, mais documenté. La location est facturée et
+       inutilisable : on la rend tout de suite plutôt que d'attendre le
+       remboursement automatique dans un quart d'heure. */
+    if (!j.order.phone) {
+      await this.cancel(j.order.id).catch(() => null);
+      throw new AccKitError(
+        "NO_PHONE",
+        "AccKit n'a pas pu lire le numéro — location annulée et remboursée.",
+      );
     }
     return j.order;
   },
@@ -145,6 +217,7 @@ export const acckitOtp = {
     try {
       const j = await accGet<{ order?: OtpOrder }>(
         `/otp/check?id=${encodeURIComponent(String(id))}`,
+        TIMEOUT_SUIVI_MS,
       );
       return j.order ?? null;
     } catch (e) {
@@ -161,9 +234,11 @@ export const acckitOtp = {
    */
   async cancel(id: number | string): Promise<OtpOrder | null> {
     try {
-      const j = await accPost<{ order?: OtpOrder }>("/otp/cancel", {
-        id: String(id),
-      });
+      const j = await accPost<{ order?: OtpOrder }>(
+        "/otp/cancel",
+        { id: String(id) },
+        TIMEOUT_SUIVI_MS,
+      );
       return j.order ?? null;
     } catch (e) {
       if (e instanceof AccKitError && e.code === "API") return null;

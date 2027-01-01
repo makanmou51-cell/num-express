@@ -104,93 +104,107 @@ const NOMS_FR: Record<string, string> = {
 
 /* ── Le choix de la ligne achetée ─────────────────────────────────────────
 
-   AccKit range ses numéros en deux familles, et la différence décide de tout.
-   Photo complète du 2027-01-01, WhatsApp sur les 193 pays, 214 lignes en
-   stock :
+   Première version de ce code : une règle maison qui triait sur le champ
+   `rate`. La documentation officielle d'AccKit (version 2026-09-30, fournie
+   le 2027-01-01) a montré que c'était doublement faux.
 
-       vip2    178 lignes   taux JAMAIS mesuré (rate: null)
-       normal   36 lignes   taux mesuré — et le plus souvent mauvais :
-                              31 lignes à 0,00 %
-                               3 lignes sous 10 %
-                               1 ligne  à 12,5 %
-                               1 ligne  à 55,88 %
+   D'abord le champ. `rate` est le taux publié par le fournisseur en AMONT, et
+   « `0` when not published » — zéro veut dire « pas de chiffre », pas « aucun
+   code ne passe ». La règle écartait donc des serveurs parfaitement bons :
+   au Bénin virtual34, au Royaume-Uni virtual66. C'est mot pour mot le travers
+   déjà payé avec le `deliverability` de 1001SMS, une valeur par défaut prise
+   pour une mesure. La doc désigne d'ailleurs le bon champ : « Prefer
+   ve_rate ».
 
-   `vip2` est le pool principal, et il est presque toujours le MOINS CHER :
-   Royaume-Uni 13 923 VND contre 34 165 pour virtual34, Canada 12 156 contre
-   18 453 pour virtual66. Les `virtual*` sont des fonds de stock, et ils sont
-   VOLATILS : le 2027-01-01 au matin canada/whatsapp offrait quatre lignes, à
-   midi une seule (vip2), et en fin d'après-midi cinq à nouveau. Leur taux
-   bouge aussi — virtual66 relevé à 73,33 % puis 47,96 % dans la même journée.
+   Ensuite la stabilité. Relevé deux fois à une heure d'intervalle sur
+   canada/whatsapp, `rate` donne :
 
-   La règle a donc DEUX étages, et l'ordre compte.
+       virtual8    65,85 %  ->  36,17 %
+       virtual66   47,96 %  ->  68,97 %
+       virtual12   26,32 %  ->  19,28 %
 
-   D'abord le taux, quand il est mesuré et bon. Relevé canadien de fin de
-   journée :
+   Bâtir un choix ferme sur un signal qui double ou se divise par deux dans
+   l'heure, c'est tirer à pile ou face en croyant mesurer.
 
-       vip2        12 156 VND   289 F   taux inconnu
-       virtual66   18 453 VND   439 F   47,96 %
-       virtual12   18 636 VND   444 F   26,32 %
-       virtual8    19 206 VND   457 F   65,85 %
-       virtual34   52 253 VND  1244 F    8,00 %
+   La bonne réponse était sous les yeux : « /servers is authoritative ».
+   AccKit classe DÉJÀ ses lignes, et sa règle de classement est documentée —
+   d'abord les serveurs neufs épinglés, puis `ve_rate` ≥ 45, puis les non
+   mesurés dont le prix reste sous 1,3 fois le moins cher, puis `ve_rate`
+   20–44, puis les non mesurés plus chers, et enfin `ve_rate` < 20. Ce
+   classement s'appuie sur `ve_rate`, c'est-à-dire sur les commandes réelles
+   d'AccKit sur sept jours glissants — une vraie mesure, pas une annonce de
+   fournisseur.
 
-   Prendre vip2 ferait économiser 168 F sur un numéro vendu 4 350 F. Ça n'a
-   aucun sens : la marge de num express est FIXE, un numéro cher ne rapporte
-   pas moins, et le vrai coût d'un échec n'est pas le prix du numéro mais un
-   client qui n'a pas eu son code et qu'il faut rembourser. C'est exactement
-   la facture de septembre — 678 ventes HeroSMS à 8 % de réussite. Entre 8 %
-   et 65,85 %, la seule question raisonnable est le taux.
+   On suit donc ce classement, avec une seule nuance, celle que la doc
+   recommande elle-même : écarter les lignes `ghim: true`, des serveurs tout
+   neufs poussés en tête AVANT d'avoir la moindre statistique. « If you want a
+   server with a track record, take the first row with `ghim: false` and a
+   `ve_rate`. »
 
-   Ensuite le prix, quand aucun taux ne renseigne. C'est le cas dans la
-   quasi-totalité des pays : seules cinq lignes sur 214 affichaient un taux
-   non nul. Là, on prend la moins chère — vip2 en pratique —, après avoir
-   écarté ce qui est mesuré MAUVAIS. Un taux à 0 n'est pas une absence de
-   mesure : AccKit rend `null` dans ce cas, et 0 veut dire zéro.
+   Pourquoi ne pas filtrer sur `ve_rate` nous-mêmes : il est `null` sur 24 des
+   28 lignes relevées, et les 4 restantes sont à 0 avec seulement trois
+   commandes derrière elles. Il n'y a pas encore de quoi trancher. Ce champ se
+   remplira à mesure qu'AccKit vendra, et la règle en profitera alors
+   automatiquement, sans rien changer ici : une ligne éprouvée remonte d'
+   elle-même dans leur classement.
 
-   Ce que la règle accepte sciemment : acheter un `vip2` dont personne ne
-   connaît le taux, faute de mieux. C'est tenable parce qu'AccKit REMBOURSE
-   intégralement une annulation — vérifié au franc près sur deux achats réels,
-   123 915 VND avant, 111 759 après, 123 915 après annulation — et parce que
-   num express rembourse déjà tout seul le client quand aucun code n'arrive.
+   Ce que ça donne en pratique : `vip2` dans la plupart des pays, parce qu'il
+   est à la fois non mesuré et le moins cher, donc placé en tête par le
+   groupe 3 du classement. Même conclusion que la toute première version du
+   code dans ces cas-là, mais pour une raison solide cette fois — et surtout,
+   des conclusions DIFFÉRENTES là où ça compte.
 
-   Le serveur retenu est enregistré sur chaque vente (colonne `operator`).
-   C'est ce qui permettra de mesurer `vip2` sur NOS ventes — la mesure qui a
-   manqué en septembre, et qui a coûté 678 ventes à 8 %. */
+   Trois relevés du 2027-01-01 qui le montrent :
 
-/** En dessous, une ligne MESURÉE est écartée : mieux vaut un taux inconnu
- *  qu'un taux connu pour mauvais. */
-const PLANCHER_MESURE = 25;
-/** Au-dessus, un taux mesuré l'emporte sur un prix plus bas. */
-const SEUIL_CONFIANCE = 45;
+   - Bénin, virtual34 à 325 F contre vip2 à 547 F. L'ancienne règle écartait
+     virtual34 sur son `rate: 0` — un taux non publié, pas un taux nul. Elle
+     payait donc 68 % plus cher pour rien. Idem au Nigéria, 241 F contre 337 F.
+
+   - Indonésie, AccKit classe `vip2` DERNIER sur six, alors qu'il est le moins
+     cher de tous (4 067 VND contre 9 135). Ce n'est pas une question de prix :
+     vérifié, ce compte n'a AUCUNE remise, les prix catalogue sont les nôtres.
+     C'est son `ve_rate` à 0 sur trois commandes terminées — AccKit a constaté
+     que cette ligne ne livre pas, et la déclasse. Suivre leur classement nous
+     fait prendre virtual58 ; l'ancienne règle, qui ne regardait que le prix,
+     aurait acheté la ligne que le fournisseur lui-même sait mauvaise.
+
+   - Philippines, `vip2` est retenu bien que virtual66 soit proche en prix :
+     les trois `virtual` y ont un `ve_rate` à 0.
+
+   Autrement dit, ce classement porte une information qu'on n'a pas les moyens
+   de reconstituer : AccKit mesure ses propres commandes, sur tous ses clients,
+   là où num express n'aurait que les siennes.
+
+   Le serveur retenu est enregistré sur chaque vente (colonne `operator`) :
+   c'est ce qui permettra de mesurer `vip2` sur NOS ventes, la mesure qui a
+   manqué en septembre et qui a coûté 678 ventes à 8 % de réussite. */
+
+/** Au-dessus, `ve_rate` est une référence sérieuse selon la doc — c'est le
+ *  seuil qu'AccKit utilise lui-même pour son deuxième groupe de classement. */
+const VE_RATE_EPROUVE = 45;
 
 export function choisirServeur(lignes: OtpServer[]): OtpServer | null {
-  const dispo = lignes.filter((l) => l.qty > 0 && l.price > 0 && l.server);
+  /* On ne filtre PAS sur `qty` au-delà de zéro : la doc prévient que vip3 et
+     vip4 annoncent toujours `1`, leurs fournisseurs ne publiant aucun stock.
+     Les écarter sur un stock faible reviendrait à les supprimer du
+     catalogue. Et de toute façon, /servers ne liste que ce qui est achetable
+     à l'instant : une ligne épuisée en est retirée pendant 5 min, puis
+     30 min, puis 2 h si elle continue. */
+  const dispo = lignes.filter((l) => l.price > 0 && l.server && l.qty !== 0);
   if (!dispo.length) return null;
 
-  /* Étage 1 — une fiabilité prouvée. On prend le MEILLEUR taux, pas le moins
-     cher parmi les bons : l'écart de prix entre deux lignes d'un même pays se
-     compte en dizaines de francs, l'écart de réussite en dizaines de points. */
-  const sures = dispo.filter(
-    (l) => typeof l.rate === "number" && l.rate >= SEUIL_CONFIANCE,
-  );
-  if (sures.length) {
-    return sures.reduce((a, b) => {
-      const ra = a.rate ?? 0;
-      const rb = b.rate ?? 0;
-      if (rb !== ra) return rb > ra ? b : a;
-      return b.price < a.price ? b : a;
-    });
-  }
+  /* Les serveurs neufs épinglés passent devant sans rien avoir prouvé. */
+  const classees = dispo.filter((l) => !l.ghim);
+  const pool = classees.length ? classees : dispo;
 
-  /* Étage 2 — rien de prouvé. On écarte le mesuré-mauvais et on prend le
-     moins cher de ce qui reste (les lignes sans mesure, vip2 en tête). */
-  const restantes = dispo.filter(
-    (l) => typeof l.rate !== "number" || l.rate >= PLANCHER_MESURE,
+  /* Une piste avec un historique sérieux, si elle existe. */
+  const eprouvee = pool.find(
+    (l) => typeof l.ve_rate === "number" && l.ve_rate >= VE_RATE_EPROUVE,
   );
-  if (!restantes.length) return null;
-  return restantes.reduce((a, b) => {
-    if (b.price !== a.price) return b.price < a.price ? b : a;
-    return (b.rate ?? 0) > (a.rate ?? 0) ? b : a;
-  });
+  if (eprouvee) return eprouvee;
+
+  /* Sinon le classement d'AccKit fait foi : la première ligne. */
+  return pool[0];
 }
 
 /**
@@ -228,8 +242,16 @@ function offreDepuisServeur(
     serviceName: serviceLabel(serviceCode),
     rawCost: l.price, // VND
     count: l.qty,
-    successRate: l.rate === null || l.rate === undefined ? undefined : l.rate,
-    reliable: (l.rate ?? 0) >= 45,
+    /* Le badge montré au CLIENT ne peut s'appuyer que sur `ve_rate`, la
+       mesure réelle d'AccKit sur ses propres commandes. Surtout pas sur
+       `rate`, le taux annoncé en amont : afficher « Fiable » d'après un
+       chiffre dont le 0 veut dire « non publié » et qui double dans l'heure
+       serait mentir au client — c'est la leçon du badge « Fiable » de
+       HeroSMS, décerné aux Pays-Bas et leurs 693 000 numéros pour 3 % de
+       codes livrés. Aujourd'hui `ve_rate` est null presque partout, donc
+       aucun badge ne s'affiche : c'est honnête, et ça se remplira. */
+    successRate: typeof l.ve_rate === "number" ? l.ve_rate : undefined,
+    reliable: typeof l.ve_rate === "number" && l.ve_rate >= VE_RATE_EPROUVE,
     priceXof: computePublicPriceXof(
       l.price,
       reglages,
