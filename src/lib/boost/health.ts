@@ -21,8 +21,25 @@ import { sendMail } from "@/lib/mailer";
  * exister tout en étant devenu incommandable ou non rentable :
  *   • le type doit rester « Default » (seul type commandable par API) ;
  *   • le tarif doit rester sous notre prix de vente, sinon chaque commande
- *     nous coûterait plus qu'elle ne rapporte.
+ *     nous coûterait plus qu'elle ne rapporte ;
+ *   • le tarif ne doit pas non plus s'ÉCARTER de celui qu'on a enregistré,
+ *     même à la baisse — un coût qui s'effondre laisse un prix de vente
+ *     devenu absurde, et le produit cesse simplement de se vendre.
+ *
+ * Ce que ce contrôle ne saura JAMAIS faire : dire si un service LIVRE. Un ID
+ * peut exister, être du bon type, être au bon prix, et ne rien livrer du tout
+ * — c'est arrivé aux commentaires Instagram. Seule une vraie commande tranche.
  */
+
+/**
+ * Écart toléré entre le coût réel et le coût inscrit au catalogue.
+ *
+ * Pourquoi pas un seuil sur la MARGE : une marge énorme est normale dans ce
+ * métier — Peakerr vend des vues Instagram 100 F le millier pour 2 F de coût,
+ * soit cinquante fois. Alerter là-dessus ne ferait que du bruit. Ce qui est
+ * anormal, c'est que le coût bouge sous un prix calculé sur l'ancien.
+ */
+const DERIVE_COUT_MAX = 0.25;
 
 export interface DeadBoostService {
   network: string;
@@ -121,6 +138,37 @@ export async function auditBoostCatalog(): Promise<BoostHealth> {
               `tarif monté à ${Math.round(coutXof).toLocaleString("fr-FR")} F/1000, ` +
               `au-dessus du prix de vente (${venteXof.toLocaleString("fr-FR")} F)`,
           });
+          continue;
+        }
+        /* Deuxième contrôle : le coût réel a-t-il DÉRIVÉ par rapport à celui
+           que le catalogue a enregistré ?
+
+           Le test ci-dessus ne se déclenche qu'en cas de vente à perte. Il est
+           donc aveugle au cas inverse, qui nous a coûté quatre jours de ventes
+           nulles : les abonnés de canal WhatsApp sont restés affichés à
+           9 900 F/1000 — quatre fois le tarif habituel — parce que le
+           catalogue croyait qu'ils coûtaient 7 768 F alors que le fournisseur
+           en demandait 404. Jamais à perte, jamais signalé, invendable.
+
+           On ne peut PAS alerter sur la marge elle-même : une marge énorme est
+           normale ici (Peakerr vend des vues Instagram 100 F pour 2 F de coût,
+           soit cinquante fois). Ce qui est anormal, c'est que le coût réel
+           s'écarte de celui sur lequel le prix a été calculé — dans un sens
+           comme dans l'autre. */
+        const coutNote = offer.costPer1000Xof;
+        if (coutNote > 0) {
+          const derive = (coutXof - coutNote) / coutNote;
+          if (Math.abs(derive) >= DERIVE_COUT_MAX) {
+            const sens = derive > 0 ? "monté" : "tombé";
+            dead.push({
+              ...commun,
+              raison:
+                `coût ${sens} à ${Math.round(coutXof).toLocaleString("fr-FR")} F/1000 ` +
+                `alors que le catalogue retient ${coutNote.toLocaleString("fr-FR")} F ` +
+                `(${derive > 0 ? "+" : ""}${Math.round(derive * 100)} %) — ` +
+                `prix de vente à recalculer`,
+            });
+          }
         }
       }
     }

@@ -163,7 +163,18 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
             key: "standard",
             label: "Standard",
             pricePer1000Xof: 100,
-            acckit: { serviceId: 4430, min: 1000, max: 1000000, costPer1000Xof: 53, eta: "0-1h", refill: "Non" },
+            /* AUCUNE offre AccKit ici, volontairement. Le 4430 a échoué aux
+               deux épreuves à la fois : une commande de 1 000 vues n'a rien
+               livré en trois jours, ET son tarif est passé de 53 à 233 F le
+               millier — au-dessus de notre prix de vente de 100 F, donc à
+               perte de 133 F à chaque millier. Le diagnostic d'admin le
+               signalait déjà.
+               Retirer l'offre plutôt que suspendre le service : la suspension
+               vaut pour TOUS les fournisseurs, or Peakerr livre très bien ce
+               service (plusieurs commandes terminées). Sans offre AccKit, le
+               palier disparaît tant qu'AccKit est actif, et revient intact si
+               on rebascule. À rétablir le jour où un identifiant de vues
+               TikTok est prouvé par une vraie commande. */
             peakerr: { serviceId: 4720, min: 1000, max: 1000000, costPer1000Xof: 10, eta: "0-1h", refill: "Non" },
           },
         ],
@@ -247,7 +258,14 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
             key: "standard",
             label: "Standard",
             pricePer1000Xof: 100,
-            acckit: { serviceId: 339, min: 1000, max: 500000, costPer1000Xof: 1, eta: "0-1h", refill: "Non" },
+            /* 6519 et non 339 : le 339 existe toujours et ne coûte qu'1 F le
+               millier, mais RIEN ne prouve qu'il livre — et à ce tarif, c'est
+               précisément le profil des services qui ne livrent pas. Le 6519
+               est prouvé par une commande terminée (#BUFF-379, 200 vues).
+               Il coûte 124 F/1000, donc au-dessus du prix commun de 100 F :
+               d'où un prix propre à AccKit. 400 F reste plus de trois fois
+               le coût, et le service reste bon marché. */
+            acckit: { serviceId: 6519, min: 1000, max: 500000, costPer1000Xof: 124, pricePer1000Xof: 400, eta: "0-1h", refill: "Non" },
             peakerr: { serviceId: 31766, min: 1000, max: 500000, costPer1000Xof: 2, eta: "0-1h", refill: "Non" },
           },
         ],
@@ -275,7 +293,13 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
             key: "standard",
             label: "Aléatoires · sans chute",
             pricePer1000Xof: 4000,
-            acckit: { serviceId: 10314, min: 50, max: 10000, costPer1000Xof: 466, eta: "0-1h", refill: "Non" },
+            /* AUCUNE offre AccKit ici, volontairement. Le 10314 existe bien,
+               son tarif est correct, et aucune vérification automatique ne
+               peut le prendre en défaut — pourtant une commande réelle de 101
+               commentaires s'est soldée par ZÉRO livré, statut « partiel ».
+               C'est le cas que le diagnostic d'admin ne verra jamais : seule
+               une commande passée prouve qu'un service livre.
+               À rétablir si une commande de test aboutit un jour. */
             peakerr: { serviceId: 26586, min: 50, max: 10000, costPer1000Xof: 2800, eta: "0-1h", refill: "Non" },
           },
         ],
@@ -552,11 +576,14 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
             key: "standard",
             label: "Monde 🌎",
             pricePer1000Xof: 2400,
-            /* WhatsApp coûte BEAUCOUP plus cher chez AccKit : 7 768 F/1000
-               contre 180 F chez Peakerr, soit 43 fois plus. Au prix commun de
-               2 400 F, chaque millier vendu perdrait 5 368 F. D'où un prix
-               spécifique — et un plafond à 10 000, limite du service. */
-            acckit: { serviceId: 9278, min: 100, max: 10000, costPer1000Xof: 7768, pricePer1000Xof: 9900, eta: "0-1h", refill: "Non" },
+            /* 8436 et non 9278 : livraison PROUVÉE par une commande réelle
+               (#BUFF-381, 100 membres, terminée). Le 9278 n'était pas mort,
+               mais son coût enregistré — 7768 F/1000 — était périmé : l'API
+               en annonce 404 aujourd'hui. Cette valeur fausse imposait une
+               surcharge de prix à 9900 F/1000, soit QUATRE FOIS le tarif
+               Peakerr de 2400 F. On retire la surcharge : le palier reprend
+               son prix commun. */
+            acckit: { serviceId: 8436, min: 100, max: 1000, costPer1000Xof: 388, eta: "0-1h", refill: "Non" },
             peakerr: { serviceId: 33597, min: 100, max: 20000, costPer1000Xof: 180, eta: "0-6h", refill: "Non" },
           },
         ],
@@ -570,8 +597,20 @@ export const BOOST_CATALOG: BoostCatalogNetwork[] = [
             key: "standard",
             label: "Emoji aléatoire (👍 ❤️ 🔥 🎉 😁)",
             pricePer1000Xof: 300,
-            // Même histoire : 3 107 F/1000 chez AccKit contre 40 F chez Peakerr.
-            acckit: { serviceId: 9290, min: 100, max: 1000, costPer1000Xof: 3107, pricePer1000Xof: 4000, eta: "0-1h", refill: "Non" },
+            /* 7749 et non 9290 : le 9290 a été SUPPRIMÉ du catalogue AccKit —
+               l'API ne le connaît plus, et une commande de test s'est fait
+               annuler. Le site vendait donc un produit impossible à livrer,
+               et à 4 000 F/1000 : treize fois le tarif Peakerr de 300 F, là
+               encore à cause d'un coût périmé (3 107 F enregistrés, 388 F
+               réels). Le 7749 est prouvé par une commande terminée
+               (#BUFF-382, 100 réactions).
+               Le prix commun de 300 F serait ici À PERTE face aux 388 F de
+               coût : d'où un prix propre à AccKit, fixé à 1 000 F — plus de
+               deux fois le coût, et quatre fois moins cher qu'avant.
+               Plafond à 200 : c'est la limite annoncée par le service, même
+               si l'API en accepte 1 000. Mieux vaut refuser une commande que
+               la livrer à moitié. */
+            acckit: { serviceId: 7749, min: 100, max: 200, costPer1000Xof: 388, pricePer1000Xof: 1000, eta: "0-1h", refill: "30 jours" },
             peakerr: { serviceId: 33599, min: 100, max: 20000, costPer1000Xof: 40, eta: "0-6h", refill: "Non" },
           },
         ],
